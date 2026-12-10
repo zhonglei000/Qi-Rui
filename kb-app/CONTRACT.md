@@ -563,3 +563,9 @@ GET /api/wechat/bookmarklet-info
 - **未配置 token 不再返回 503**：前端每次页面加载都会调它，503 会在控制台刷一条红条；改为 200 + `configured:false`，前端静默降级为「复制正文」书签；
 - 未配置分支只回 `configured`/`reason`/`hint`，不含任何 token 材料；反代头 / `X-KB-Token` 两道闸门保持不变；
 - 已配置时载荷只**新增** `configured:true`，`base_url`、`token` 字段名与取值不变。
+
+## 4.19 运行手册复核、标签治理与多轮问答
+
+- `POST /api/entry/<id>/review` 接收 `revision`、`reviewer`、`outcome`、`evidence` 和 `next_review`。通过复核时另需 `environment`、`version`。结论为 `verified`、`changes` 或 `deprecated`。前两种必须指定未来复核日期，停用会清除日期。复核记录随 Markdown 元数据和历史快照保存，查询 Runbook 时通过 `reviews` 返回。过期版本返回 409。
+- `GET /api/tags` 返回原标签和笔记数。 `PUT /api/tags` 接收 `{from,to}`，重命名或合并精确匹配的标签，返回 `{updated,failed}`。每篇成功修改的笔记各留一份版本快照。
+- `POST /api/ai/ask` 新增可选 `history:[{q,answer}]` 和 `observation`。只取最近 4 轮，现场文本上限 12000 字。前序问题用于补充检索，模型可修正先前判断。全部上下文与引文一起脱敏，引用仅接受本轮实际发送的知识库片段。能读取原文时，`passages` 返回该片段对应的笔记版本。

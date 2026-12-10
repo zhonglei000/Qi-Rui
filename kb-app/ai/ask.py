@@ -7,6 +7,8 @@ from . import client, redact
 MAX_EVIDENCE = 6000
 DEFAULT_TOP_K = 8
 MAX_TOP_K = 10
+MAX_HISTORY = 4
+MAX_OBSERVATION = 12000
 PROMPT = (
     "你只能依据给定的检索证据回答问题，不许凭常识补充。\n"
     "只输出严格 JSON（不要解释、不要代码围栏）：\n"
@@ -116,10 +118,12 @@ def _evidence(root, hits, question):
     total = 0
     for hit in hits:
         text = ""
+        revision = ""
         try:
             path = store.find_path(root, hit["id"])
-            _meta, body = store.read_entry(path)
+            meta, body = store.read_entry(path)
             text = _relevant_chunk(body, terms)
+            revision = store.entry_revision(meta, body)
         except Exception:
             text = ""
         if not text:
@@ -131,7 +135,7 @@ def _evidence(root, hits, question):
         blocks.append(block)
         total += len(block)
         # 前端要能把「答案」与「证据原文」并排看：这里把真正发给模型的摘录原样带回去
-        passages.append({"id": hit["id"], "title": hit.get("title") or "", "text": text})
+        passages.append({"id": hit["id"], "title": hit.get("title") or "", "text": text, "revision": revision})
     return "\n".join(blocks), passages
 
 
@@ -169,13 +173,30 @@ def _system_prompt(mode):
     return PROMPT + "\n\n" + MODE_PROMPTS[mode]
 
 
+def _history(payload):
+    history = payload.get("history")
+    if not isinstance(history, list):
+        return []
+    return [
+        {"q": turn["q"].strip()[:500],
+         "answer": turn["answer"][:750] if isinstance(turn.get("answer"), str) else ""}
+        for turn in history[-MAX_HISTORY:]
+        if isinstance(turn, dict) and isinstance(turn.get("q"), str) and turn["q"].strip()
+    ]
+
+
 def handle(root, payload):
     if redact.ai_disabled():
         return 503, {"error": "AI 已关闭", "detail": redact.disabled_detail()}
     if not client.enabled():
         return 503, {"error": "AI 未配置",
                      "detail": "缺少 KB_AI_KEY 或 " + client.KEY_FILE}
-    question = str((payload or {}).get("q") or "").strip()
+    payload = payload if isinstance(payload, dict) else {}
+    question = str(payload.get("q") or "").strip()
+    observation = payload.get("observation", "")
+    if not isinstance(observation, str) or len(observation) > MAX_OBSERVATION:
+        return 400, {"error": "现场文本最多 %d 字" % MAX_OBSERVATION, "field": "observation"}
+    history = _history(payload)
     if not question:
         return 400, {"error": "缺少查询词", "detail": "", "field": "q"}
     mode = _mode(payload)
@@ -191,6 +212,19 @@ def handle(root, payload):
     if status != 200:
         return status, found
     hits = found.get("results") or []
+    seen = {hit["id"] for hit in hits}
+    for previous in reversed(history):
+        if len(hits) >= top_k:
+            break
+        old_status, found = do_search(root, previous["q"], None, top_k)
+        if old_status != 200:
+            continue
+        for hit in found.get("results") or []:
+            if hit["id"] not in seen:
+                hits.append(hit)
+                seen.add(hit["id"])
+            if len(hits) >= top_k:
+                break
     if not hits:
         return 200, {"answer": "", "cites": [], "refused": True,
                      "reason": "没有检索到相关条目", "passages": [], "mode": mode,
@@ -203,11 +237,21 @@ def handle(root, payload):
 
     mapping = {}
     stats = {"redacted": 0}
-    evidence, passages = _evidence(root, hits, question)
+    query = "\n".join([question, *[turn["q"] for turn in reversed(history)]])
+    evidence, passages = _evidence(root, hits, query)
+    context = "问题: " + question
+    if history:
+        context += "\n前序对话（历史判断可修正，不作引用证据）:\n" + json.dumps(history, ensure_ascii=False)
+    if observation:
+        context += "\n本轮现场记录（用户提供）:\n" + observation
+    system_prompt = _system_prompt(mode)
+    if history or observation:
+        system_prompt += ("\n历史回答未经验证；若当前问题或现场记录推翻前序判断，明确修正。"
+                          "引文只能取自本轮提供的知识库证据。")
     messages = [
-        {"role": "system", "content": _system_prompt(mode)},
+        {"role": "system", "content": system_prompt},
         {"role": "user", "content": redact.redact_text(
-            "问题: " + question + "\n证据:\n" + evidence, mapping, stats)},
+            context + "\n证据:\n" + evidence, mapping, stats)},
     ]
     max_tokens = MODE_MAX_TOKENS.get(mode) or DEFAULT_MAX_TOKENS
     sent_chars = redact.message_chars(messages)  # 实际送出字数（脱敏后）
@@ -231,7 +275,7 @@ def handle(root, payload):
                      "reason": reason,
                      "sent_chars": sent_chars, "redacted": stats["redacted"]}
 
-    allowed = {hit["id"] for hit in hits}
+    allowed = {passage["id"] for passage in passages}
     cites = _normalize_cites(parsed.get("cites"), allowed)
     answer = str(parsed.get("answer") or "").strip()
     if not cites or not answer:

@@ -3,9 +3,11 @@
 契约 §4 接口、§7 incident 正文模板、§5.1 parse 耦合点。
 """
 
+import base64
 import datetime
 import difflib
 import hashlib
+import json
 import os
 
 from server import export as _export
@@ -401,6 +403,51 @@ def entries(root, params):
                  "next_offset": next_offset}
 
 
+def tags(root):
+    counts = {}
+    for row in _store.list_entries(root, None):
+        for name in set(row["tags"]):
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+    return 200, {"items": [{"name": name, "count": count} for name, count in
+                           sorted(counts.items(), key=lambda item: (-item[1], item[0]))]}
+
+
+@_store.serialize_entry_write
+def rename_tag(root, payload):
+    if not isinstance(payload, dict):
+        return err(400, "请求体必须是对象", "")
+    source = payload.get("from")
+    target = payload.get("to")
+    if not isinstance(source, str) or not source or not isinstance(target, str):
+        return err(400, "请选择原标签并填写目标标签", "")
+    target = target.strip()
+    if not target or len(target) > 80 or any(ord(ch) < 32 or ch in '\"\\' for ch in target):
+        return err(400, "目标标签须为 1–80 字，不能包含控制字符、双引号或反斜线", "", "to")
+    if source == target:
+        return 200, {"updated": 0, "failed": []}
+    updated = 0
+    failed = []
+    for path in _store.iter_md_files(root):
+        try:
+            meta, body = _store.read_entry(path)
+        except (_store.StoreError, UnicodeDecodeError, OSError):
+            continue
+        labels = _store.as_list(meta.get("tags"))
+        if source not in labels:
+            continue
+        entry_id = os.path.basename(path)[:-3]
+        meta["tags"] = list(dict.fromkeys(target if name == source else name for name in labels))
+        try:
+            _store.write_entry(root, entry_id, meta, body, path=path)
+        except OSError:
+            failed.append(entry_id)
+            continue
+        _index_after_save(root, entry_id)
+        updated += 1
+    return 200, {"updated": updated, "failed": failed}
+
+
 COMPONENT_SCAN_LIMIT = 500  # 标签生成候选的扫描预算
 
 
@@ -623,8 +670,18 @@ def get_entry(root, entry_id):
         return err(422, "条目解析失败", str(exc))
     task_lines = _store._todo_lines(body) if "[" in body else []
     tasks = [{"line": line, "done": done, "text": text} for line, done, text in task_lines]
-    return 200, {"id": entry_id, "meta": meta, "body": body,
-                 "revision": _store.entry_revision(meta, body), "tasks": tasks}
+    result = {"id": entry_id, "meta": meta, "body": body,
+              "revision": _store.entry_revision(meta, body), "tasks": tasks}
+    if meta.get("type") == "runbook":
+        result["reviews"] = []
+        for record in _store.as_list(meta.get("review_log")):
+            try:
+                item = json.loads(base64.b64decode(record, validate=True))
+            except (ValueError, UnicodeError):
+                continue
+            if isinstance(item, dict):
+                result["reviews"].append(item)
+    return 200, result
 
 
 def _base_meta(type_, title, date_str, extra):
@@ -769,6 +826,55 @@ def update_entry(root, entry_id, payload):
     saved_meta, saved_body = _store.read_entry(path)
     return 200, {"ok": True, "id": entry_id, "folder": _store.read_folder(saved_meta),
                  "revision": _store.entry_revision(saved_meta, saved_body)}
+
+
+REVIEW_OUTCOMES = {"verified": "verified", "changes": "draft", "deprecated": "deprecated"}
+
+
+@_store.serialize_entry_write
+def review_runbook(root, entry_id, payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get("revision"), str):
+        return err(400, "请重新读取笔记后提交复核", "", "revision")
+    status, entry = get_entry(root, entry_id)
+    if status != 200:
+        return status, entry
+    if entry["meta"].get("type") != "runbook":
+        return err(400, "仅运行手册支持复核", "", "type")
+    if entry["revision"] != payload["revision"]:
+        return err(409, "手册已更新，请重新阅读后复核", "", "revision")
+
+    outcome = payload.get("outcome")
+    if not isinstance(outcome, str) or outcome not in REVIEW_OUTCOMES:
+        return err(400, "请选择复核结论", "", "outcome")
+    review = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "outcome": outcome, "revision": entry["revision"]}
+    required = {"reviewer": 80, "evidence": 2000}
+    if outcome == "verified":
+        required.update({"environment": 120, "version": 120})
+    for field, limit in required.items():
+        raw = payload.get(field)
+        value = raw.strip() if isinstance(raw, str) else ""
+        if not value or len(value) > limit:
+            return err(400, "请填写复核字段，长度不得超过 %d 字" % limit, "", field)
+        review[field] = value
+
+    expires = ""
+    if outcome != "deprecated":
+        raw = payload.get("next_review")
+        try:
+            due = datetime.date.fromisoformat(raw) if isinstance(raw, str) else None
+        except ValueError:
+            due = None
+        if due is None or due <= datetime.date.today():
+            return err(400, "下次复核日期必须晚于今天", "", "next_review")
+        expires = due.isoformat()
+    review["next_review"] = expires
+    log = _store.as_list(entry["meta"].get("review_log"))
+    encoded = json.dumps(review, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    log.append(base64.b64encode(encoded).decode("ascii"))
+    patch = {"review_log": log, "expires": expires, "status": REVIEW_OUTCOMES[outcome]}
+    status, result = update_entry(root, entry_id, {"revision": entry["revision"], "meta": patch})
+    return get_entry(root, entry_id) if status == 200 else (status, result)
 
 
 @_store.serialize_entry_write

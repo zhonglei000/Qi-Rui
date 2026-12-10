@@ -4191,3 +4191,14 @@ html.is-editing #mid { grid-column-end: -1; }
   .revision-compare { grid-template-columns: minmax(0, 1fr); }
   .revision-compare pre { max-height: 24vh; }
 }
+
+.runbook-review-form .fld { display: grid; gap: 4px; }
+.runbook-review-form :is(input,select,textarea), .wb-observation textarea {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--line-c);
+  border-radius: 7px; background: var(--bg-1); color: var(--text-1); font: inherit;
+}
+.review-history { margin-bottom: 12px; }
+.review-history :is(p,small) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-observation { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.wb-observation textarea { margin-top: 6px; resize: vertical; font-family: var(--mono); }
+.recent-entries .home-item { min-height: 42px; width: 100%; text-align: left; }
