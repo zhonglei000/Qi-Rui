@@ -90,10 +90,11 @@ related: []
 | 方法 | 路径 | 请求 | 响应 |
 |---|---|---|---|
 | GET | `/api/health` | – | `{ok:true,rss_mb:number,vault:string,count:number,version:"0.1"}` |
-| GET | `/api/entries?limit=50&type=&tag=&q=` | – | `{entries:[{id,type,title,date,status,systems:[],tags:[],excerpt,mtime}]}`（按 date 倒序） |
-| GET | `/api/entry/<id>` | – | `{id,meta:{...全部 front-matter...},body:string}`，不存在→404 |
-| POST | `/api/entry` | `{type,title,body,meta?}` | `{id}`；缺必填→400 `{error:"...",field:"title"}` |
-| PUT | `/api/entry/<id>` | `{meta?,body?}` | `{ok:true,id}` |
+| GET | `/api/entries?limit=50&offset=0&type=&tag=&q=&status=&pinned=` | – | `{entries:[...],total,next_offset}`，全部筛选先于分页，按日期、修改时间和 ID 倒序。最后一页的 `next_offset` 为 `null`。 |
+| GET | `/api/entry/<id>` | – | `{id,meta,body,revision,tasks:[{line,text,done}]}`，不存在→404 |
+| POST | `/api/entry` | `{type,title,body,meta?}` | `{id,folder,revision}`；缺必填→400 `{error:"...",field:"title"}` |
+| PUT | `/api/entry/<id>` | `{meta?,body?,revision?}` | `{ok:true,id,folder,revision}`。写正文必须附上读取时的 `revision`，缺少→428，不匹配→409。 |
+| PATCH | `/api/entry/<id>/task` | `{line,done,revision}` | 返回完整条目。按笔记版本和 1 起始行号校验，版本已变或目标不是有效待办→409。 |
 | POST | `/api/parse` | `{text:string}` | `{session:{...},review:{...}}`（**不落库**） |
 | POST | `/api/import` | `{session:object, title?:string, impact?:string, systems?:[]}` | `{id}`（落为 incident，type=incident, status=closed） |
 | POST | `/api/upload` | 原始二进制（图片） | `{path:"99-attachments/2026/11/<sha>.png"}`（初稿可选实现） |

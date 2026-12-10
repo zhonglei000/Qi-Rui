@@ -85,7 +85,8 @@ def summarize(meta, body, path, mtime=None):
 
 
 def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
-                 subtree=False, system=None, risk=None, env=None):
+                 subtree=False, system=None, risk=None, env=None, statuses=(),
+                 pinned=False, component=None):
     """列表投影；system / risk / env 过滤见设计文档 §5.2 / §5.7。
 
     system 大小写不敏感匹配 systems 任一项；risk / env 支持逗号分隔多值（ANY）。
@@ -93,13 +94,20 @@ def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
     system_name = str(system or "").strip().lower()
     risk_values = _multi_values(risk) if risk is not None else []
     env_values = _multi_values(env) if env is not None else []
+    component_name = str(component or "").strip().lower()
+    required_systems = {name for name in (system_name, component_name) if name}
     items = []
     for path in store.iter_md_files(root):
-        mtime = os.path.getmtime(path)
+        try:
+            mtime = os.path.getmtime(path)
+        except FileNotFoundError:
+            continue
         try:
             meta, body = store.read_entry(path)
         except (store.StoreError, UnicodeDecodeError, OSError) as exc:
-            # 契约 §3.2：解析失败不得静默丢弃文件
+            # 在未过滤的清单仍显示损坏笔记；无法判断它符合有条件的清单。
+            if any((type_, tag, q, required_systems, risk_values, env_values, statuses, pinned)) or folder is not None:
+                continue
             items.append({
                 "id": os.path.basename(path)[:-3],
                 "type": "",
@@ -128,10 +136,14 @@ def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
             continue
         if tag and tag not in item["tags"]:
             continue
-        if system_name:
-            names = [name.strip().lower() for name in item["systems"]]
-            if system_name not in names:
+        if required_systems:
+            names = {name.strip().lower() for name in item["systems"]}
+            if not required_systems.issubset(names):
                 continue
+        if statuses and item["status"].strip().lower() not in statuses:
+            continue
+        if pinned and not item["pinned"]:
+            continue
         if risk_values and item["risk"].strip().lower() not in risk_values:
             continue
         if env_values and item["env"].strip().lower() not in env_values:
@@ -147,7 +159,7 @@ def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
             if needle not in haystack:
                 continue
         items.append(item)
-    items.sort(key=lambda e: (e.get("date") or "", e.get("mtime") or 0), reverse=True)
+    items.sort(key=lambda e: (e.get("date") or "", e.get("mtime") or 0, e["id"]), reverse=True)
     if limit is not None and limit >= 0:
         items = items[:limit]
     return items
