@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN" data-bg="paper"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ops-kb</title>
+<style>
+  :root{--ink:#17150f;--ink2:#4a453d;--ink3:#7a7264;--paper:#fbf7ef;--line:#ded6c6;--accent:#0f5c55}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--paper);color:var(--ink);
+       font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+       display:flex;flex-direction:column;padding:28px 26px 24px;
+       -webkit-font-smoothing:antialiased}
+  .mark{font-size:13px;letter-spacing:.28em;color:var(--ink3);text-transform:uppercase}
+  main{flex:1;display:flex;flex-direction:column;justify-content:center;max-width:400px;width:100%;margin:0 auto}
+  h1{font-size:30px;line-height:1.25;font-weight:600;letter-spacing:-.01em;
+     font-family:"Songti SC","Source Han Serif SC",Georgia,serif;margin-bottom:6px}
+  .sub{font-size:13.5px;color:var(--ink3);margin-bottom:38px}
+  label{display:block;font-size:12.5px;letter-spacing:.08em;color:var(--ink3);margin-bottom:8px}
+  input{width:100%;min-height:48px;font-size:17px;color:var(--ink);background:transparent;
+        border:0;border-bottom:1px solid var(--line);outline:none;padding:6px 2px;transition:border-color .18s}
+  input:focus{border-bottom-color:var(--accent)}
+  .field{margin-bottom:22px}
+  .field:last-of-type{margin-bottom:0}
+  .hint{font-size:12px;color:var(--ink3);margin-top:6px;line-height:1.5}
+  button{margin-top:26px;width:100%;min-height:48px;border:0;border-radius:0;
+         background:var(--accent);color:#fff;font-size:15px;letter-spacing:.06em;cursor:pointer}
+  button:active{opacity:.9}
+  button[disabled]{opacity:.55;cursor:default}
+  .err{min-height:20px;margin-top:12px;font-size:13px;color:#a8331f}
+  footer{border-top:1px solid var(--line);padding-top:14px;display:flex;justify-content:space-between;
+         font-size:12px;color:var(--ink3);letter-spacing:.04em}
+  @media (max-width:430px){h1{font-size:26px}body{padding:22px 20px 20px}}
+</style></head>
+<body>
+  <div class="mark">ops · kb</div>
+  <main>
+    <h1>个人知识库</h1>
+    <p class="sub">笔记、代码与排障记录，只在这里。</p>
+    <form id="f" autocomplete="off">
+      <div class="field">
+        <label for="pw">密码</label>
+        <input id="pw" type="password" name="password" autofocus autocapitalize="off" spellcheck="false" placeholder="输入密码">
+      </div>
+      <div class="field">
+        <label for="code">验证码</label>
+        <input id="code" type="text" name="code" inputmode="text" autocomplete="one-time-code"
+               autocapitalize="characters" spellcheck="false" placeholder="6 位动态码或 XXXX-XXXX 恢复码">
+        <p class="hint">未启用二次验证时留空即可。</p>
+      </div>
+      <button type="submit" id="go">进入</button>
+      <p class="err" id="err" role="alert"></p>
+    </form>
+  </main>
+  <footer><span>单用户实例</span><span id="clock"></span></footer>
+<script>
+  var c = document.getElementById("clock");
+  function tick(){ var d = new Date(); c.textContent = d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+  tick();
+
+  var pw = document.getElementById("pw");
+  var code = document.getElementById("code");
+  var err = document.getElementById("err");
+  var go = document.getElementById("go");
+
+  function say(msg){ err.textContent = msg || ""; }
+
+  function describe(res, body){
+    if (res.status === 429) {
+      var retry = parseInt((body && body.retry_after) || res.headers.get("Retry-After") || "0", 10);
+      if (!retry || retry < 1) { retry = 60; }
+      var mins = Math.max(1, Math.ceil(retry / 60));
+      return "尝试次数过多，请约 " + mins + " 分钟后再试。";
+    }
+    if (body && body.error) { return body.error; }
+    if (res.status === 401) { return "密码或验证码不正确"; }
+    return "登录失败（HTTP " + res.status + "）";
+  }
+
+  document.getElementById("f").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    say("");
+    go.disabled = true;
+    fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: pw.value, code: code.value })
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (body) {
+        if (res.ok) { location.replace("/"); return; }
+        throw new Error(describe(res, body));
+      });
+    }).catch(function (e) {
+      say(e.message || "登录失败");
+      go.disabled = false;
+      if (/验证码/.test(e.message || "")) { code.select(); } else { pw.select(); }
+    });
+  });
+</script>
+</body></html>

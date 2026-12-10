@@ -1,0 +1,62 @@
+[root@db-01 ~]# cat > /etc/my.cnf.d/tuning.cnf <<'EOF'
+[mysqld]
+innodb_buffer_pool_size=2G
+max_connections=500
+slow_query_log=1
+long_query_time=2
+EOF
+[root@db-01 ~]# systemctl restart mysqld
+[root@db-01 ~]# systemctl is-active mysqld
+active
+[root@db-01 ~]# mysql -uroot -pS3cr3t!Pass -e "show variables like 'max_connections'"
+mysql: [Warning] Using a password on the command line interface can be insecure.
++-----------------+-------+
+| Variable_name   | Value |
++-----------------+-------+
+| max_connections | 500   |
++-----------------+-------+
+[root@db-01 ~]# mysql -uroot -p
+Enter password: 
+S3cr3t!Pass
+Welcome to the MySQL monitor.  Commands end with ; or \g.
+Your MySQL connection id is 8741
+Server version: 8.0.32 MySQL Community Server - GPL
+
+Copyright (c) 2000, 2023, Oracle and/or its affiliates.
+
+Type 'help;' or '\h' for help. Type '\c' to clear the current input statement.
+
+mysql> show processlist;
++------+------+-----------+--------+---------+------+-------+------------------+
+| Id   | User | Host      | db     | Command | Time | State | Info             |
++------+------+-----------+--------+---------+------+-------+------------------+
+| 8741 | root | localhost | NULL   | Query   |    0 | init  | show processlist |
+| 8702 | app  | 10.0.3.%  | orders | Sleep   |  412 |       | NULL             |
++------+------+-----------+--------+---------+------+-------+------------------+
+2 rows in set (0.00 sec)
+
+mysql> select count(*) from orders where created_at > '2026-01-01';
+ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction
+mysql> exit
+Bye
+[root@db-01 ~]# su - postgres
+Last login: Tue Nov  4 21:58:12 CST 2026 on pts/0
+[postgres@db-01 ~]$ psql -c "select pg_size_pretty(pg_database_size('orders'))"
+ pg_size_pretty 
+----------------
+ 184 GB
+(1 row)
+
+[postgres@db-01 ~]$ exit
+logout
+[root@db-01 ~]# docker exec -it redis redis-cli
+127.0.0.1:6379> info memory
+# Memory
+used_memory:1048576
+used_memory_human:1.00M
+127.0.0.1:6379> exit
+[root@db-01 ~]# export DB_TOKEN=abc123def456
+[root@db-01 ~]# grep -c ERROR /var/log/mysqld.log
+127
+[root@db-01 ~]# echo ok
+ok

@@ -1,0 +1,952 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>笔记知识库 · LLM 推理与部署指南</title>
+<style>
+:root{
+  --bg:#F5F7FB; --line:#EAECF0; --line-2:#F1F3F7;
+  --ink:#101828; --ink-2:#344054; --ink-3:#667085; --ink-4:#98A2B3;
+  --brand:#2E5AAC; --brand-2:#3B6FD4; --brand-soft:#EEF2FF;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  font-size:14px; -webkit-font-smoothing:antialiased;
+}
+button{font-family:inherit;border:0;background:none;cursor:pointer;color:inherit}
+svg{display:block}
+.shell{display:flex;height:100vh;overflow:hidden}
+
+/* ---------- sidebar ---------- */
+.sidebar{
+  width:256px;flex:0 0 256px;padding:18px 12px 14px;
+  background:linear-gradient(180deg,#0E1B33 0%,#12203C 100%);
+  color:#C5D0E2;display:flex;flex-direction:column;z-index:30;
+  box-shadow:1px 0 0 rgba(8,18,36,.35);
+}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 6px 18px}
+.brand-mark{
+  width:36px;height:36px;flex:0 0 36px;border-radius:10px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,#4C8DF6 0%,#2563EB 100%);
+  box-shadow:0 6px 14px rgba(37,99,235,.35),inset 0 1px 0 rgba(255,255,255,.25);
+}
+.brand-mark svg{width:19px;height:19px}
+.brand-name{font-size:14.5px;font-weight:600;color:#F6F9FF;letter-spacing:.3px}
+.brand-sub{font-size:10.5px;color:rgba(197,208,226,.55);margin-top:3px;letter-spacing:.2px}
+.sb-scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}
+.sb-scroll::-webkit-scrollbar{width:0}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:11px;
+  padding:8px 10px;border-radius:9px;font-size:13px;color:#A9B7CC;
+  cursor:pointer;transition:background .16s,color .16s;
+}
+.nav-item svg{width:17px;height:17px;color:#8496B2;flex:0 0 17px;transition:color .16s}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#E8EFFA}
+.nav-item:hover svg{color:#C7D6EC}
+.nav-item.active{
+  background:linear-gradient(90deg,rgba(76,141,246,.24),rgba(76,141,246,.09));
+  color:#fff;box-shadow:inset 0 0 0 1px rgba(110,165,250,.16);
+}
+.nav-item.active svg{color:#7FB0FF}
+.nav-item.active::before{
+  content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:3px;
+  border-radius:0 3px 3px 0;background:#4C8DF6;
+}
+.count{margin-left:auto;font-size:11px;color:#7C8DA9;font-variant-numeric:tabular-nums}
+.nav-item.active .count{color:rgba(255,255,255,.78)}
+.nav-sep{height:1px;background:rgba(255,255,255,.08);margin:13px 8px}
+.kb-head{display:flex;align-items:center;justify-content:space-between;padding:2px 10px 8px}
+.kb-head span{font-size:10.5px;letter-spacing:.1em;color:#788AA6}
+.kb-head button{width:18px;height:18px;border-radius:5px;display:grid;place-items:center;color:#8496B2;font-size:15px;line-height:1}
+.kb-head button:hover{background:rgba(255,255,255,.09);color:#fff}
+.kb-tree{display:flex;flex-direction:column;gap:1px}
+.kb-item{
+  display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:8px;
+  font-size:12.5px;color:#A5B3C8;cursor:pointer;transition:background .16s,color .16s;
+}
+.kb-ico{width:14px;height:14px;border-radius:3.5px;background:#38496A;flex:0 0 14px;display:grid;place-items:center}
+.kb-ico svg{width:9px;height:9px;color:#8FA5C6}
+.kb-item:hover{background:rgba(255,255,255,.055);color:#E4EBF6}
+.kb-item.selected{background:rgba(76,141,246,.16);color:#fff;box-shadow:inset 0 0 0 1px rgba(110,165,250,.18)}
+.kb-item.selected .kb-ico{background:#3B82F6}
+.kb-item.selected .kb-ico svg{color:#fff}
+.sb-bottom{flex:0 0 auto;padding-top:8px}
+.promo{
+  position:relative;overflow:hidden;border-radius:12px;padding:13px 13px 12px;margin:2px 2px 8px;
+  background:linear-gradient(135deg,#5B4BE0 0%,#6D5AE6 48%,#3B82F6 100%);
+  box-shadow:0 12px 22px rgba(40,44,120,.38);
+}
+.promo::after{
+  content:"";position:absolute;width:110px;height:110px;right:-42px;top:-52px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.35),rgba(255,255,255,0) 70%);
+}
+.promo-title{font-size:13px;font-weight:600;color:#fff;position:relative}
+.promo-sub{font-size:11px;line-height:1.55;color:rgba(255,255,255,.78);margin-top:4px;position:relative}
+.promo-btn{
+  position:relative;margin-top:10px;background:#fff;color:#4338CA;border-radius:7px;
+  font-size:11.5px;font-weight:600;padding:6px 10px;box-shadow:0 2px 6px rgba(20,20,60,.18);
+  transition:transform .16s,box-shadow .16s;
+}
+.promo-btn:hover{transform:translateY(-1px);box-shadow:0 5px 12px rgba(20,20,60,.25)}
+.util{border-radius:8px;font-size:12.5px;padding:8px 10px;color:#8B9CB5}
+.util svg{width:16px;height:16px}
+
+/* ---------- workspace ---------- */
+.workspace{
+  flex:1;min-width:0;display:grid;
+  grid-template-columns:360px minmax(0,1fr) 224px;
+  grid-template-rows:64px minmax(0,1fr);
+  height:100vh;
+}
+.topbar{
+  grid-column:1 / 3;grid-row:1;display:flex;align-items:center;gap:14px;
+  padding:0 20px;background:#fff;border-bottom:1px solid var(--line);
+}
+.hamburger{display:none;width:34px;height:34px;border-radius:9px;place-items:center;color:#475467}
+.hamburger:hover{background:var(--bg)}
+.search{
+  flex:1;max-width:540px;height:40px;display:flex;align-items:center;gap:9px;
+  padding:0 12px;background:#F5F7FB;border:1px solid #E7EAF0;border-radius:11px;
+  color:var(--ink-4);font-size:13px;transition:border-color .16s,background .16s;
+}
+.search:hover{border-color:#D6DDEA;background:#F8FAFD}
+.search svg{width:16px;height:16px;flex:0 0 16px;color:#98A2B3}
+.search-ph{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ph-sm{display:none}
+.kbd{
+  margin-left:auto;font-size:10.5px;color:#98A2B3;background:#fff;
+  border:1px solid #E2E6EE;border-radius:6px;padding:2px 6px;box-shadow:0 1px 0 #EEF1F6;
+}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:11px}
+.btn-primary{
+  display:flex;align-items:center;gap:6px;height:38px;padding:0 13px;border-radius:10px;
+  background:linear-gradient(180deg,#3A70D2,#2E5AAC);color:#fff;font-size:13px;font-weight:600;
+  box-shadow:0 4px 10px rgba(46,90,172,.28),inset 0 1px 0 rgba(255,255,255,.18);
+  transition:filter .16s,transform .16s;
+}
+.btn-primary:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.btn-primary svg{width:13px;height:13px;opacity:.9}
+.bell{
+  position:relative;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;color:#475467;
+  transition:background .16s;
+}
+.bell:hover{background:var(--bg)}
+.bell svg{width:18px;height:18px}
+.dot{position:absolute;top:9px;right:10px;width:7px;height:7px;border-radius:50%;background:#F04438;box-shadow:0 0 0 2px #fff}
+.avatar{
+  width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:12.5px;font-weight:600;
+  background:linear-gradient(140deg,#5B7CFA,#2E5AAC);box-shadow:0 0 0 2px #fff,0 0 0 3px #E7EAF0;
+}
+
+/* ---------- list ---------- */
+.list{grid-column:1;grid-row:2;min-height:0;display:flex;flex-direction:column;
+  background:var(--bg);border-right:1px solid var(--line)}
+.list-head{display:flex;align-items:center;gap:8px;padding:14px 16px 11px}
+.chips{
+  display:flex;gap:6px;flex:1;min-width:0;flex-wrap:nowrap;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;padding-bottom:1px;
+}
+.chips::-webkit-scrollbar{height:0}
+.chip{
+  flex:0 0 auto;font-size:12px;padding:6px 10px;border-radius:8px;background:#fff;border:1px solid var(--line);
+  color:#475467;white-space:nowrap;transition:background .16s,border-color .16s,color .16s,box-shadow .16s;
+}
+.chip:hover{border-color:#CBD5E1;background:#FBFCFE}
+.chip.active{background:var(--brand);border-color:var(--brand);color:#fff;box-shadow:0 2px 7px rgba(46,90,172,.28)}
+.filter-btn{
+  width:31px;height:31px;flex:0 0 31px;border-radius:8px;border:1px solid var(--line);
+  background:#fff;display:grid;place-items:center;color:#667085;transition:border-color .16s,color .16s;
+}
+.filter-btn:hover{border-color:#CBD5E1;color:var(--brand)}
+.filter-btn svg{width:15px;height:15px}
+.list-body{flex:1;min-height:0;overflow-y:auto;padding:2px 16px 22px;display:flex;flex-direction:column;gap:10px}
+.list-body::-webkit-scrollbar{width:6px}
+.list-body::-webkit-scrollbar-thumb{background:#DDE3ED;border-radius:6px}
+
+.card{
+  position:relative;display:flex;gap:11px;padding:11px 14px;background:#fff;
+  border:1px solid var(--line);border-radius:14px;cursor:pointer;min-height:124px;
+  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease,background .16s ease;
+}
+.card:hover{transform:translateY(-2px);border-color:#DCE3F0;box-shadow:0 10px 22px rgba(16,24,40,.08)}
+.card.selected{background:#EEF4FF;border-color:#C9D9F7;box-shadow:0 5px 16px rgba(46,90,172,.10)}
+.card.selected::before{
+  content:"";position:absolute;left:0;top:11px;bottom:11px;width:3px;border-radius:0 3px 3px 0;background:var(--brand);
+}
+.c-ico{
+  width:28px;height:28px;flex:0 0 28px;border-radius:8px;display:grid;place-items:center;color:#fff;
+  box-shadow:0 3px 8px rgba(16,24,40,.14);
+}
+.c-ico svg{width:15px;height:15px}
+.ico-blue{background:linear-gradient(140deg,#5B93F7,#2E5AAC)}
+.ico-purple{background:linear-gradient(140deg,#A78BFA,#6D4AD6)}
+.ico-cyan{background:linear-gradient(140deg,#3FC7D8,#1587A8)}
+.ico-orange{background:linear-gradient(140deg,#F8A85C,#E0761B)}
+.ico-green{background:linear-gradient(140deg,#4ECD9C,#179B72)}
+.ico-pink{background:linear-gradient(140deg,#F58BB4,#D0487D)}
+.c-main{min-width:0;flex:1;display:flex;flex-direction:column}
+.c-title{
+  font-size:14.5px;font-weight:600;line-height:1.4;color:var(--ink);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.c-desc{
+  margin-top:3px;font-size:12.5px;line-height:1.55;color:var(--ink-3);
+  min-height:calc(2 * 1.55em);
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.c-foot{display:flex;align-items:center;gap:5px;margin-top:auto;padding-top:7px;min-width:0}
+.c-tag{
+  font-size:10.5px;line-height:1.5;padding:1px 6px;border-radius:5px;background:var(--brand-soft);
+  color:var(--brand);white-space:nowrap;
+}
+.c-time{margin-left:auto;font-size:11.5px;color:var(--ink-4);white-space:nowrap;padding-left:6px}
+
+/* ---------- document ---------- */
+.doc{grid-column:2;grid-row:2;min-width:0;overflow-y:auto;background:#fff;position:relative}
+.doc::-webkit-scrollbar{width:8px}
+.doc::-webkit-scrollbar-thumb{background:#E2E7F0;border-radius:8px;border:2px solid #fff}
+.doc-inner{padding:16px 32px 48px;max-width:760px;word-break:break-word}
+.crumbs{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-4);min-width:0}
+.crumbs .cur{color:#475467}
+.crumbs svg{width:11px;height:11px;color:#CBD5E1;flex:0 0 11px}
+.crumb-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.doc-actions{display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.act-btn{
+  width:29px;height:29px;border-radius:8px;display:grid;place-items:center;color:#7A879B;
+  transition:background .16s,color .16s;
+}
+.act-btn:hover{background:var(--bg);color:var(--brand)}
+.act-btn svg{width:16px;height:16px}
+.act-btn.on{color:#E0A100;background:#FFF8E5}
+.doc h1{
+  display:flex;align-items:flex-start;gap:9px;margin:10px 0 0;
+  font-size:22px;line-height:1.38;font-weight:600;color:#0F172A;letter-spacing:-.2px;
+}
+.h1-ico{
+  width:24px;height:24px;flex:0 0 24px;border-radius:7px;margin-top:4px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(140deg,#4C8DF6,#2E5AAC);box-shadow:0 3px 8px rgba(46,90,172,.28);
+}
+.h1-ico svg{width:14px;height:14px}
+.doc-meta{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:8px;font-size:11.5px;color:var(--ink-4)}
+.doc-meta .sep{width:3px;height:3px;border-radius:50%;background:#D0D5DD}
+.m-tag{
+  font-size:11px;line-height:1.6;padding:1px 7px;border-radius:5px;background:var(--brand-soft);color:var(--brand);
+}
+.m-add{
+  width:19px;height:19px;border-radius:5px;border:1px dashed #CBD5E1;color:#98A2B3;
+  display:grid;place-items:center;font-size:12px;line-height:1;
+}
+.m-add:hover{border-color:var(--brand);color:var(--brand)}
+.content{margin-top:16px;font-size:15px;line-height:1.75;color:var(--ink-2)}
+.content p{margin:0 0 12px}
+.doc h2{font-size:16.5px;font-weight:600;line-height:1.5;color:#101828;margin:18px 0 7px}
+.doc h2:first-child{margin-top:0}
+.doc h3{font-size:14px;font-weight:600;line-height:1.6;color:#1D2939;margin:10px 0 5px}
+.key-list{list-style:none;padding:0;margin:0}
+.key-list li{position:relative;padding-left:15px;margin-bottom:5px;font-size:14px;line-height:1.7;color:#475467}
+.key-list li::before{
+  content:"";position:absolute;left:2px;top:10px;width:5px;height:5px;border-radius:50%;background:#8FB0E8;
+}
+.key-list strong{color:#1D2939;font-weight:600}
+.content code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;
+  background:#F4F6FA;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:#334155;
+}
+/* flow */
+.flow{
+  display:flex;align-items:stretch;gap:0;margin:4px 0 2px;padding:11px 12px;
+  border:1px dashed #C6D2E8;border-radius:12px;background:#FBFCFF;
+  overflow-x:auto;overflow-y:hidden;scrollbar-width:none;-ms-overflow-style:none;
+}
+.flow::-webkit-scrollbar{height:0}
+.flow-node{
+  flex:1 0 76px;min-width:76px;display:flex;flex-direction:column;justify-content:center;gap:3px;
+  padding:5px;background:#fff;border:1px solid #E3E9F4;border-radius:9px;
+  box-shadow:0 2px 6px rgba(16,24,40,.05);text-align:center;
+}
+.flow-node.engine{flex:1.45 0 76px;min-width:76px;background:#F7FAFF;border-color:#D5E1F7}
+.n-title{font-size:11px;font-weight:600;line-height:1.35;color:#213A63;white-space:nowrap}
+.n-sub{font-size:9.5px;line-height:1.35;color:#93A1B8;white-space:nowrap}
+.flow-arrow{flex:0 0 18px;width:18px;display:grid;place-items:center;color:#A9B9D2}
+.flow-arrow svg{width:14px;height:10px}
+.engine-chips{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;margin-top:1px}
+.engine-chips span{font-size:9px;line-height:1.4;padding:1px 4px;border-radius:4px;background:#E7EFFF;color:#2E5AAC;white-space:nowrap}
+.engine-chips i{font-style:normal;font-size:8px;line-height:1;color:#8FA6C8}
+.fig-cap{text-align:center;font-size:11px;color:#A5AFBF;margin:0 0 8px}
+/* table */
+.table-wrap{border:1px solid var(--line);border-radius:10px;overflow-x:auto;margin:6px 0 4px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;line-height:1.6;min-width:400px}
+th{
+  background:#F8FAFC;color:#475467;font-size:12.5px;font-weight:600;text-align:left;
+  padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap;
+}
+td{padding:8px 12px;border-bottom:1px solid var(--line-2);color:#475467;vertical-align:top;overflow-wrap:anywhere}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#FBFCFE}
+td:first-child{font-weight:600;color:#1D2939;white-space:nowrap}
+td:last-child,th:last-child{white-space:nowrap}
+
+/* ---------- info ---------- */
+.info{
+  grid-column:3;grid-row:1 / 3;min-height:0;display:flex;flex-direction:column;
+  background:#FFFFFF;border-left:1px solid var(--line);
+}
+.info-tabs{height:64px;display:flex;align-items:stretch;gap:22px;padding:0 18px;border-bottom:1px solid var(--line);flex:0 0 64px}
+.itab{
+  position:relative;height:100%;display:flex;align-items:center;padding-top:2px;font-size:13px;color:#667085;
+  transition:color .16s;
+}
+.itab:hover{color:#344054}
+.itab.active{color:var(--brand);font-weight:600}
+.itab.active::after{
+  content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--brand);border-radius:2px;
+}
+.info-body{flex:1;min-height:0;overflow-y:auto;background:#FFFFFF;padding:16px 14px 30px}
+.info-body::-webkit-scrollbar{width:6px}
+.info-body::-webkit-scrollbar-thumb{background:#E2E7F0;border-radius:6px}
+.pane.hidden{display:none}
+.outline-item{
+  position:relative;font-size:12.5px;line-height:1.5;color:#475467;padding:8px 10px 8px 13px;
+  border-radius:8px;cursor:pointer;transition:background .16s,color .16s;
+}
+.outline-item.sub{padding-left:26px;font-size:12px;color:#7A879B}
+.outline-item:hover{background:#F7F9FC}
+.outline-item.active{color:var(--brand);background:#F1F6FF;font-weight:600}
+.outline-item.active::before{
+  content:"";position:absolute;left:0;top:7px;bottom:7px;width:2.5px;border-radius:2px;background:var(--brand);
+}
+.group + .group{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.group-title{
+  font-size:13px;font-weight:600;letter-spacing:0;color:var(--ink);line-height:1.4;
+  margin:0 2px 10px;padding-bottom:8px;border-bottom:1px solid var(--line-2);
+}
+.meta-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:28px;margin-bottom:10px}
+.meta-label{font-size:11.5px;color:#8A96A8;flex:0 0 auto}
+.pill-select{
+  display:inline-flex;align-items:center;gap:5px;max-width:100%;
+  font-size:12px;color:#344054;background:#F8FAFC;border:1px solid var(--line);
+  border-radius:8px;padding:5px 8px;transition:border-color .16s,background .16s;
+}
+.pill-select:hover{border-color:#CBD5E1;background:#F4F7FC}
+.pill-select svg{width:11px;height:11px;color:#98A2B3;flex:0 0 11px}
+.pill-select .ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill-wrap{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:1px 0 4px}
+.pill{
+  font-size:11px;line-height:1.6;padding:1px 7px;border-radius:5px;background:var(--brand-soft);color:var(--brand);
+}
+.pill-add{
+  width:19px;height:19px;border-radius:5px;border:1px dashed #CBD5E1;color:#98A2B3;
+  display:grid;place-items:center;font-size:12px;line-height:1;
+}
+.pill-add:hover{border-color:var(--brand);color:var(--brand)}
+.block-label{font-size:11.5px;color:#8A96A8;margin:0 4px 6px}
+.rel-item{
+  display:flex;gap:8px;align-items:flex-start;padding:7px 6px;border-radius:8px;color:#475467;
+  font-size:12px;line-height:1.45;cursor:pointer;transition:background .16s,color .16s;
+}
+.rel-item:hover{background:#F7F9FC;color:var(--brand)}
+.rel-item + .rel-item{margin-top:10px}
+.rel-ico{width:18px;height:18px;flex:0 0 18px;border-radius:5px;display:grid;place-items:center;color:#fff;margin-top:1px}
+.rel-ico svg{width:10px;height:10px}
+.rel-item span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.qa{
+  display:flex;align-items:center;gap:9px;padding:7px 6px;border-radius:8px;font-size:12px;color:#475467;
+  cursor:pointer;transition:background .16s,color .16s;
+}
+.qa:hover{background:#F7F9FC;color:var(--brand)}
+.qa + .qa{margin-top:10px}
+.qa svg{width:15px;height:15px;color:#8494AC;flex:0 0 15px}
+.qa:hover svg{color:var(--brand)}
+.qa.danger:hover,.qa.danger:hover svg{color:#D92D20}
+
+/* ---------- toast / scrim ---------- */
+.toast{
+  position:fixed;top:22px;left:50%;transform:translate(-50%,-12px);z-index:200;
+  background:rgba(16,24,40,.94);color:#fff;font-size:12.5px;line-height:1.6;
+  padding:9px 16px;border-radius:10px;box-shadow:0 12px 26px rgba(16,24,40,.28);
+  opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.scrim{display:none;position:fixed;inset:0;background:rgba(14,27,51,.46);z-index:55}
+
+/* ---------- responsive ---------- */
+@media (max-width:1399px){
+  .workspace{grid-template-columns:360px minmax(0,1fr)}
+  .info{display:none}
+  .flow{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) 18px minmax(0,1fr);gap:10px 0;padding:12px;overflow:visible}
+  .flow > :nth-child(1){grid-area:1 / 1}
+  .flow > :nth-child(2){grid-area:1 / 2}
+  .flow > :nth-child(3){grid-area:1 / 3}
+  .flow > :nth-child(4){grid-area:1 / 4}
+  .flow > :nth-child(5){grid-area:1 / 5}
+  .flow > :nth-child(6){display:none}
+  .flow > :nth-child(7){grid-column:1 / -1;grid-row:2;justify-self:center;width:min(240px,60%)}
+}
+@media (max-width:1199px){
+  .sidebar{width:64px;flex:0 0 64px;padding:18px 8px 14px;align-items:center}
+  .brand{padding:2px 0 16px;justify-content:center}
+  .brand-text{display:none}
+  .nav{width:100%;align-items:center}
+  .nav-item{justify-content:center;padding:9px 0;width:44px}
+  .nav-item .label,.nav-item .count{display:none}
+  .nav-item.active::before{left:-10px}
+  .kb-head,.kb-tree,.nav-sep{display:none}
+  .sb-bottom{width:100%;display:flex;flex-direction:column;align-items:center;gap:2px}
+  .promo{display:none}
+  .util{width:44px;justify-content:center;padding:9px 0}
+  .util .label{display:none}
+  .workspace{grid-template-columns:340px minmax(0,1fr)}
+  .list-head{padding:12px 12px 10px}
+  .chips{gap:5px}
+  .chip{padding:6px 9px}
+  .doc-inner{padding:18px 24px 50px}
+}
+@media (max-width:899px){
+  .shell{display:block;height:auto;overflow:visible}
+  .sidebar{
+    position:fixed;top:0;bottom:0;left:0;width:248px;flex:none;align-items:stretch;
+    transform:translateX(-100%);transition:transform .24s ease;padding:18px 12px 14px;
+  }
+  body.drawer-open .sidebar{transform:none;box-shadow:14px 0 40px rgba(8,15,30,.35)}
+  .sidebar .brand{justify-content:flex-start;padding:2px 6px 18px}
+  .sidebar .brand-text{display:block}
+  .sidebar .nav{width:auto;align-items:stretch}
+  .sidebar .nav-item{justify-content:flex-start;padding:9px 10px;width:auto}
+  .sidebar .nav-item .label,.sidebar .nav-item .count{display:inline}
+  .sidebar .kb-head{display:flex}
+  .sidebar .kb-tree{display:flex}
+  .sidebar .nav-sep{display:block}
+  .sidebar .sb-bottom{width:auto;display:block}
+  .sidebar .promo{display:block}
+  .sidebar .util{width:auto;justify-content:flex-start;padding:8px 10px}
+  .sidebar .util .label{display:inline}
+  body.drawer-open .scrim{display:block}
+  .workspace{display:block;height:auto}
+  .topbar{position:sticky;top:0;z-index:40;height:58px;padding:0 12px;gap:8px}
+  .hamburger{display:grid}
+  .search{height:36px;border-radius:10px;padding:0 10px;gap:7px}
+  .kbd{display:none}
+  .btn-primary{height:34px;padding:0 11px;border-radius:9px;line-height:1}
+  .btn-primary .btn-label{display:none}
+  .btn-primary svg.chev{display:none}
+  .bell{width:32px;height:32px}
+  .avatar{width:30px;height:30px}
+  .list{border-right:0;background:var(--bg)}
+  .list-head{padding:12px 14px 10px}
+  .list-body{overflow:visible;padding:2px 14px 18px}
+  .doc{border-top:1px solid var(--line);margin-top:4px}
+  .doc-inner{padding:18px 16px 48px;max-width:none}
+  .doc h1{font-size:20px}
+  .content{font-size:15px}
+  .flow{display:flex;flex-direction:column;align-items:stretch;padding:14px 12px;overflow:visible}
+  .flow > :nth-child(6){display:grid}
+  .flow > :nth-child(7){width:auto}
+  .flow-node{flex:none;min-width:0}
+  .flow-node.engine{flex:none;min-width:0}
+  .flow-arrow{flex:0 0 18px}
+  .flow-arrow svg{transform:rotate(90deg)}
+  .info{display:none}
+  table{min-width:440px}
+}
+@media (max-width:480px){
+  .search{flex:1 1 0;min-width:0;max-width:none;padding:0 9px;gap:6px}
+  .search-ph{flex:1;min-width:0}
+  .ph-lg{display:none}
+  .ph-sm{display:inline}
+  .top-actions{flex:1 1 0;min-width:0;margin-left:0;justify-content:flex-end;gap:6px}
+  .btn-primary{flex:0 0 34px;width:34px;min-width:34px;padding:0;justify-content:center}
+  .bell{flex:0 0 32px}
+  .avatar{flex:0 0 30px}
+}
+@media (max-width:420px){
+  .topbar{gap:6px;padding:0 10px}
+  .top-actions{gap:8px}
+  .doc-inner{padding:16px 13px 44px}
+  .c-title{font-size:14px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v14H6.5A2.5 2.5 0 0 0 4 19.5V5.5Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20v4H6.5A2.5 2.5 0 0 1 4 19.5Z"/><path d="M8.5 7.5h7"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">笔记知识库</div>
+        <div class="brand-sub">记录思考 · 沉淀知识</div>
+      </div>
+    </div>
+
+    <div class="sb-scroll">
+      <nav class="nav">
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.4 12 3l9 7.4"/><path d="M5.5 9.4V21h13V9.4"/><path d="M9.8 21v-6h4.4v6"/></svg>
+          <span class="label">首页</span>
+        </div>
+        <div class="nav-item active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="3" width="15" height="18" rx="2.2"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4.5"/></svg>
+          <span class="label">全部笔记</span><span class="count">18</span>
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.8.85-4.2 4.1 1 5.8-5.2-2.75L6.8 19.6l1-5.8-4.2-4.1 5.8-.85L12 3.6Z"/></svg>
+          <span class="label">我的收藏</span>
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 2"/></svg>
+          <span class="label">最近浏览</span>
+        </div>
+        <div class="nav-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 12.7 12.8 20a2 2 0 0 1-2.8 0L3.9 13.9a2 2 0 0 1-.6-1.4V5.6a2 2 0 0 1 2-2h6.9a2 2 0 0 1 1.4.6l6.6 6.5a2 2 0 0 1 0 3Z"/><circle cx="8.2" cy="8.2" r="1.3"/></svg>
+          <span class="label">标签管理</span>
+        </div>
+        <div class="nav-item" data-na>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="7" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="12" cy="18.5" r="2.6"/><path d="m8.2 8.4 2.4 7.7M15.9 7.9 13.4 16"/></svg>
+          <span class="label">知识图谱</span>
+        </div>
+        <div class="nav-item" data-na>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5h15"/><path d="M9.5 6.5V4.8a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7"/><path d="M6.5 6.5 7.4 19a2 2 0 0 0 2 1.9h5.2a2 2 0 0 0 2-1.9l.9-12.5"/><path d="M10.4 10.5v6M13.6 10.5v6"/></svg>
+          <span class="label">回收站</span>
+        </div>
+      </nav>
+
+      <div class="nav-sep"></div>
+
+      <div class="kb-head">
+        <span>知识库</span>
+        <button type="button" aria-label="新建知识库">+</button>
+      </div>
+      <div class="kb-tree">
+        <div class="kb-item selected">
+          <span class="kb-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+          <span class="label">大模型与AI</span><span class="count">1</span>
+        </div>
+        <div class="kb-item">
+          <span class="kb-ico" style="background:#3A4D6E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+          <span class="label">Linux运维</span><span class="count">5</span>
+        </div>
+        <div class="kb-item">
+          <span class="kb-ico" style="background:#3A4D6E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+          <span class="label">Kubernetes</span><span class="count">3</span>
+        </div>
+        <div class="kb-item">
+          <span class="kb-ico" style="background:#3A4D6E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+          <span class="label">数据库</span><span class="count">2</span>
+        </div>
+        <div class="kb-item">
+          <span class="kb-ico" style="background:#3A4D6E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+          <span class="label">运维监控</span><span class="count">2</span>
+        </div>
+        <div class="kb-item">
+          <span class="kb-ico" style="background:#3A4D6E"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+          <span class="label">其他</span><span class="count">5</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-bottom">
+      <div class="promo">
+        <div class="promo-title">智能问答</div>
+        <div class="promo-sub">基于你的笔记，快速找到答案</div>
+        <button class="promo-btn" type="button" data-na>立即体验 →</button>
+      </div>
+      <div class="nav-item util">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 14.4a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.11a1.7 1.7 0 0 0-1.1-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06A2 2 0 1 1 4.5 16.9l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.11A1.7 1.7 0 0 0 4.67 8.9a1.7 1.7 0 0 0-.34-1.87L4.27 6.97A2 2 0 1 1 7.1 4.14l.06.06a1.7 1.7 0 0 0 1.87.34h.08A1.7 1.7 0 0 0 10.14 3V3a2 2 0 1 1 4 0v.11a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.11a1.7 1.7 0 0 0-1.49.86Z"/></svg>
+        <span class="label">设置</span>
+      </div>
+      <div class="nav-item util" data-na>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.7v.4"/><path d="M12 17h.01"/></svg>
+        <span class="label">帮助</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <header class="topbar">
+      <button class="hamburger" id="hamburger" type="button" aria-label="打开菜单">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.6"/><path d="m16 16 4 4"/></svg>
+        <span class="search-ph"><span class="ph-lg">搜索笔记、标签、内容…</span><span class="ph-sm">搜索…</span></span>
+        <span class="kbd">K</span>
+      </div>
+      <div class="top-actions">
+        <button class="btn-primary" type="button" data-na>
+          <span style="font-size:15px;line-height:1;margin-top:-1px">+</span>
+          <span class="btn-label">新建笔记</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>
+        </button>
+        <button class="bell" type="button" aria-label="通知" data-na>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.6a6 6 0 1 0-12 0c0 5-2 6.4-2 6.4h16s-2-1.4-2-6.4Z"/><path d="M10.3 18.4a2 2 0 0 0 3.4 0"/></svg>
+          <span class="dot"></span>
+        </button>
+        <div class="avatar">K</div>
+      </div>
+    </header>
+
+    <section class="list">
+      <div class="list-head">
+        <div class="chips">
+          <button class="chip active" type="button">全部</button>
+          <button class="chip" type="button">文档</button>
+          <button class="chip" type="button" data-na>思维导图</button>
+          <button class="chip" type="button" data-na>图片</button>
+          <button class="chip" type="button">代码</button>
+        </div>
+        <button class="filter-btn" type="button" aria-label="筛选" data-na>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5h16l-6.2 7.2V19l-3.6 1.8v-8.1L4 5.5Z"/></svg>
+        </button>
+      </div>
+      <div class="list-body">
+        <div class="card selected">
+          <div class="c-ico ico-blue">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h6M9 12.5h6M9 16h3.5"/></svg>
+          </div>
+          <div class="c-main">
+            <div class="c-title">LLM 推理与部署指南</div>
+            <div class="c-desc">本文详细介绍大模型的推理流程、部署架构以及常见优化策略…</div>
+            <div class="c-foot">
+              <span class="c-tag">#LLM</span><span class="c-tag">#推理</span><span class="c-tag">#部署</span>
+              <span class="c-time">今天 09:32</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="c-ico ico-green">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9.5 2.6 2.5L7 14.5M12.5 15h4.5"/></svg>
+          </div>
+          <div class="c-main">
+            <div class="c-title">Linux 生产环境内核参数调优实战指南</div>
+            <div class="c-desc">从内存、网络、文件系统多个维度讲 sysctl 参数怎么调</div>
+            <div class="c-foot">
+              <span class="c-tag">#Linux</span><span class="c-tag">#内核</span><span class="c-tag">#调优</span>
+              <span class="c-time">昨天 16:20</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="c-ico ico-purple">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.4v9.2L12 21l-8-4.4V7.4L12 3Z"/><path d="M12 12 4.4 7.6M12 12l7.6-4.4M12 12v9"/></svg>
+          </div>
+          <div class="c-main">
+            <div class="c-title">Kubernetes 集群日常巡检与健康检查实践</div>
+            <div class="c-desc">节点状态、Pod 异常、存储与证书，一份可照着执行的巡检清单</div>
+            <div class="c-foot">
+              <span class="c-tag">#K8s</span><span class="c-tag">#巡检</span><span class="c-tag">#值班</span>
+              <span class="c-time">12-03 14:18</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="c-ico ico-cyan">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6"/><path d="M4.5 12v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg>
+          </div>
+          <div class="c-main">
+            <div class="c-title">OceanBase 扩容方案解析</div>
+            <div class="c-desc">Zone 内副本与资源池扩容步骤，以及扩容期间的流量控制策略</div>
+            <div class="c-foot">
+              <span class="c-tag">#OceanBase</span><span class="c-tag">#数据库</span>
+              <span class="c-time">12-02 10:45</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="c-ico ico-orange">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8.6a6 6 0 1 0-12 0c0 5-2 6.4-2 6.4h16s-2-1.4-2-6.4Z"/><path d="M10.3 18.4a2 2 0 0 0 3.4 0"/></svg>
+          </div>
+          <div class="c-main">
+            <div class="c-title">Alertmanager 告警分组、抑制与通知配置实战</div>
+            <div class="c-desc">从 route、group_by 到 inhibit_rules，配一套不吵人的告警链路</div>
+            <div class="c-foot">
+              <span class="c-tag">#告警</span><span class="c-tag">#Prometheus</span>
+              <span class="c-time">12-01 17:22</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="c-ico ico-pink">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="18" height="7" rx="2"/><rect x="3" y="13.5" width="18" height="7" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg>
+          </div>
+          <div class="c-main">
+            <div class="c-title">Nginx 502、503、504 错误的定位与处理</div>
+            <div class="c-desc">按错误码拆解 upstream 超时、连接被拒与限流三类典型场景</div>
+            <div class="c-foot">
+              <span class="c-tag">#Nginx</span><span class="c-tag">#排障</span>
+              <span class="c-time">11-30 15:11</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <article class="doc">
+      <div class="doc-inner">
+        <div class="crumb-row">
+          <div class="crumbs">
+            <span>大模型与AI</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg>
+            <span class="cur">LLM技术</span>
+          </div>
+          <div class="doc-actions">
+            <button class="act-btn js-star" type="button" aria-label="收藏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3.6 2.6 5.3 5.8.85-4.2 4.1 1 5.8-5.2-2.75L6.8 19.6l1-5.8-4.2-4.1 5.8-.85L12 3.6Z"/></svg>
+            </button>
+            <button class="act-btn" type="button" aria-label="分享" data-na>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5.5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="18.5" r="2.6"/><path d="m8.4 10.7 7.2-4M8.4 13.3l7.2 4"/></svg>
+            </button>
+            <button class="act-btn" type="button" aria-label="回收站" data-na>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5h15"/><path d="M9.5 6.5V4.8a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7"/><path d="M6.5 6.5 7.4 19a2 2 0 0 0 2 1.9h5.2a2 2 0 0 0 2-1.9l.9-12.5"/></svg>
+            </button>
+            <button class="act-btn" type="button" aria-label="更多" data-na>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <h1>
+          <span class="h1-ico">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8.5L19 8v12.5H6V3.5Z"/><path d="M14 3.5V8h4.5M9 12.5h6M9 16h4"/></svg>
+          </span>
+          LLM 推理与部署指南
+        </h1>
+        <div class="doc-meta">
+          <span>创建于 2025-11-28</span><span class="sep"></span>
+          <span>更新于 今天 09:32</span><span class="sep"></span>
+          <span class="m-tag">LLM</span><span class="m-tag">推理</span><span class="m-tag">部署</span>
+          <button class="m-add" type="button" aria-label="添加标签" data-na>+</button>
+        </div>
+
+        <div class="content">
+          <h2>1. 背景与目标</h2>
+          <p>目标是把模型从「能跑」推进到稳定、可观测、成本可控，并梳理一次推理请求经过的服务链路与常见瓶颈。</p>
+
+          <h2>2. 大模型推理流程</h2>
+          <p>请求先经 API 服务完成鉴权与 prompt 组装，再由推理引擎执行 prefill 与 decode，最后通过 SSE 流式返回。</p>
+
+          <h3>2.1 整体架构</h3>
+          <div class="flow">
+            <div class="flow-node">
+              <div class="n-title">用户</div>
+              <div class="n-sub">Prompt</div>
+            </div>
+            <div class="flow-arrow">
+              <svg viewBox="0 0 14 10" fill="none"><path d="M1 5h11M9 1.6 12.4 5 9 8.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="flow-node">
+              <div class="n-title">API 服务</div>
+              <div class="n-sub">鉴权 · 限流</div>
+            </div>
+            <div class="flow-arrow">
+              <svg viewBox="0 0 14 10" fill="none"><path d="M1 5h11M9 1.6 12.4 5 9 8.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="flow-node engine">
+              <div class="n-title">推理引擎</div>
+              <div class="engine-chips"><span>Prefill</span><i>→</i><span>Decode</span></div>
+            </div>
+            <div class="flow-arrow">
+              <svg viewBox="0 0 14 10" fill="none"><path d="M1 5h11M9 1.6 12.4 5 9 8.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="flow-node">
+              <div class="n-title">结果</div>
+              <div class="n-sub">流式输出</div>
+            </div>
+          </div>
+          <div class="fig-cap">图 1 · 单次推理请求的服务链路</div>
+
+          <h3>2.2 关键概念</h3>
+          <ul class="key-list">
+            <li><strong>KV Cache</strong>：缓存历史 Key/Value，避免重复计算上下文。</li>
+            <li><strong>连续批处理</strong>：新请求插入解码批次，提升 GPU 利用率。</li>
+            <li><strong>量化</strong>：INT8 / FP8 降低约一半显存，代价是轻微精度损失。</li>
+          </ul>
+
+          <h2>3. 部署方案对比</h2>
+          <p>小规模验证优先 Ollama，线上服务优先 vLLM。</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>方案</th><th>优点</th><th>适用场景</th><th>参考资源</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Ollama</td><td>安装简单、调试友好</td><td>个人开发、小模型验证</td><td>ollama.com/docs</td></tr>
+                <tr><td>vLLM</td><td>PagedAttention 高吞吐</td><td>线上高并发推理</td><td>docs.vllm.ai</td></tr>
+                <tr><td>K8s 部署</td><td>弹性扩缩容、运维统一</td><td>多团队共享 GPU</td><td>kubernetes.io</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <aside class="info">
+      <div class="info-tabs">
+        <button class="itab active" type="button" data-tab="outline">大纲</button>
+        <button class="itab" type="button" data-tab="meta">信息</button>
+      </div>
+      <div class="info-body">
+        <div class="pane" id="pane-outline">
+          <div class="outline-item active">1. 背景与目标</div>
+          <div class="outline-item">2. 大模型推理流程</div>
+          <div class="outline-item sub">2.1 整体架构</div>
+          <div class="outline-item sub">2.2 关键概念</div>
+          <div class="outline-item">3. 部署方案对比</div>
+        </div>
+
+        <div class="pane hidden" id="pane-meta">
+          <div class="group">
+            <div class="group-title">笔记信息</div>
+            <div class="meta-row">
+              <span class="meta-label">所属知识库</span>
+              <button class="pill-select" type="button" data-na><span class="ell">大模型与AI</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="block-label">标签</div>
+            <div class="pill-wrap">
+              <span class="pill">LLM</span><span class="pill">推理</span><span class="pill">部署</span>
+              <button class="pill-add" type="button" aria-label="添加标签" data-na>+</button>
+            </div>
+            <div class="meta-row" style="margin-top:6px">
+              <span class="meta-label">分类</span>
+              <button class="pill-select" type="button" data-na><span class="ell">技术文档</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="meta-row" style="margin-bottom:0">
+              <span class="meta-label">可见范围</span>
+              <button class="pill-select" type="button" data-na><span class="ell">🔒 仅自己可见</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9.5 6 6 6-6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="group-title">相关笔记</div>
+            <div class="rel-item">
+              <span class="rel-ico ico-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+              <span>vLLM 连续批处理参数调优记录</span>
+            </div>
+            <div class="rel-item">
+              <span class="rel-ico ico-cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+              <span>GPU 显存占用异常的排查思路</span>
+            </div>
+            <div class="rel-item">
+              <span class="rel-ico ico-orange"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+              <span>K8s 上部署推理服务的资源配额</span>
+            </div>
+            <div class="rel-item">
+              <span class="rel-ico ico-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="4" y="4" width="16" height="16" rx="4"/></svg></span>
+              <span>推理服务的指标与日志采集</span>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="group-title">快捷操作</div>
+            <div class="qa" data-na>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10a2.4 2.4 0 0 0-3.4-3.4L4.6 16.6 4 20Z"/><path d="m13.5 7.5 3 3"/></svg>
+              <span>编辑笔记</span>
+            </div>
+            <div class="qa" data-na>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 13.5a3.5 3.5 0 0 0 5 0l2.6-2.6a3.5 3.5 0 0 0-5-5L11.7 7.3"/><path d="M13.5 10.5a3.5 3.5 0 0 0-5 0l-2.6 2.6a3.5 3.5 0 0 0 5 5l1.4-1.4"/></svg>
+              <span>复制链接</span>
+            </div>
+            <div class="qa" data-na>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m8 11.5 4 4 4-4"/><path d="M5 19.5h14"/></svg>
+              <span>导出为 PDF</span>
+            </div>
+            <div class="qa danger" data-na>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5h15"/><path d="M9.5 6.5V4.8a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7"/><path d="M6.5 6.5 7.4 19a2 2 0 0 0 2 1.9h5.2a2 2 0 0 0 2-1.9l.9-12.5"/></svg>
+              <span>删除笔记</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="toast" id="toast">暂未开放</div>
+<div class="scrim" id="scrim"></div>
+
+<script>
+(function () {
+  var toastEl = document.getElementById('toast');
+  var timer = null;
+  function toast() {
+    toastEl.classList.add('show');
+    clearTimeout(timer);
+    timer = setTimeout(function () { toastEl.classList.remove('show'); }, 1600);
+  }
+
+  document.addEventListener('click', function (e) {
+    var na = e.target.closest('[data-na]');
+    if (na) {
+      e.preventDefault();
+      e.stopPropagation();
+      toast();
+      return;
+    }
+
+    var tab = e.target.closest('.itab');
+    if (tab) {
+      var key = tab.getAttribute('data-tab');
+      document.querySelectorAll('.itab').forEach(function (t) {
+        t.classList.toggle('active', t === tab);
+      });
+      document.querySelectorAll('.pane').forEach(function (p) {
+        p.classList.toggle('hidden', p.id !== 'pane-' + key);
+      });
+      return;
+    }
+
+    var chip = e.target.closest('.chip');
+    if (chip) {
+      document.querySelectorAll('.chip').forEach(function (c) {
+        c.classList.toggle('active', c === chip);
+      });
+      return;
+    }
+
+    var card = e.target.closest('.card');
+    if (card) {
+      document.querySelectorAll('.card').forEach(function (c) {
+        c.classList.toggle('selected', c === card);
+      });
+      return;
+    }
+
+    var star = e.target.closest('.js-star');
+    if (star) { star.classList.toggle('on'); return; }
+
+    var outline = e.target.closest('.outline-item');
+    if (outline) {
+      document.querySelectorAll('.outline-item').forEach(function (o) {
+        o.classList.toggle('active', o === outline);
+      });
+    }
+  });
+
+  var burger = document.getElementById('hamburger');
+  var scrim = document.getElementById('scrim');
+  burger.addEventListener('click', function () {
+    document.body.classList.toggle('drawer-open');
+  });
+  scrim.addEventListener('click', function () {
+    document.body.classList.remove('drawer-open');
+  });
+})();
+</script>
+</body>
+</html>

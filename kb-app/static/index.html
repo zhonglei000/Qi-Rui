@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ops-kb</title>
+<link rel="icon" href="data:,">
+<link rel="modulepreload" href="/static/app.js">
+<link rel="preload" href="/static/md.js" as="script">
+<link rel="manifest" href="/static/manifest.webmanifest">
+  <meta name="theme-color" content="#0f5c55">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ops-kb">
+  <link rel="apple-touch-icon" href="/static/icon.svg">
+  <link rel="stylesheet" href="/static/style.css" id="site-css">
+<script>
+  (function () {
+    var link = document.getElementById("site-css");
+    link.addEventListener("error", function () {
+      if (link.getAttribute("data-retry")) { return; }
+      link.setAttribute("data-retry", "1");
+      link.href = "./style.css";
+    });
+  })();
+</script>
+</head>
+<body>
+
+<div class="shell" id="shell">
+
+  <aside class="sidebar" id="ui-sidebar" aria-label="主导航">
+    <div class="brand">
+      <div class="brand-mark">K</div>
+      <div class="brand-text">
+        <div class="brand-name">笔记知识库</div>
+        <div class="brand-sub">记录思考 · 沉淀知识</div>
+      </div>
+    </div>
+    <div class="sb-scroll">
+      <nav class="nav" aria-label="导航">
+        <button class="nav-item" id="btn-rail-home" type="button" title="首页"><span class="ico">⌂</span><span class="label">首页</span></button>
+        <button class="nav-item active" id="btn-rail-all" type="button" title="全部笔记"><span class="ico">☰</span><span class="label">全部笔记</span><span class="count" id="ui-count-all">…</span></button>
+        <button class="nav-item" id="btn-rail-fav" type="button" title="我的收藏"><span class="ico">★</span><span class="label">我的收藏</span><span class="count" id="ui-count-fav">0</span></button>
+        <button class="nav-item" id="ui-nav-recent" type="button" title="最近浏览"><span class="ico">◷</span><span class="label">最近浏览</span></button>
+        <button class="nav-item" id="ui-nav-tags" type="button" title="标签管理"><span class="ico">▤</span><span class="label">标签管理</span></button>
+        <button class="nav-item" id="ui-nav-graph" type="button" title="知识图谱"><span class="ico">❖</span><span class="label">知识图谱</span></button>
+        <button class="nav-item" id="btn-trash" type="button" title="回收站"><span class="ico">🗑</span><span class="label">回收站</span></button>
+        <button class="nav-item" id="btn-rail-todos" type="button" title="待办中心"><span class="ico">☑</span><span class="label">待办中心</span></button>
+        <button class="nav-item" id="btn-rail-audit" type="button" title="整理"><span class="ico">✦</span><span class="label">整理</span></button>
+        <div class="nav-sep"></div>
+        <button class="nav-item nav-type" id="ui-nav-type-incident" data-kb-type="incident" type="button" title="故障案例"><span class="ico">⚑</span><span class="label">故障案例</span></button>
+        <button class="nav-item nav-type" id="ui-nav-type-problem" data-kb-type="problem" type="button" title="问题库"><span class="ico">◈</span><span class="label">问题库</span></button>
+        <button class="nav-item nav-type" id="ui-nav-type-change" data-kb-type="change" type="button" title="变更"><span class="ico">⇄</span><span class="label">变更</span></button>
+        <button class="nav-item nav-type" id="ui-nav-type-runbook" data-kb-type="runbook" type="button" title="Runbook"><span class="ico">☰</span><span class="label">Runbook</span></button>
+        <button class="nav-item nav-type" id="ui-nav-type-command" data-kb-type="command" type="button" title="命令库"><span class="ico">⌘</span><span class="label">命令库</span></button>
+        <button class="nav-item nav-type" id="ui-nav-type-guide" data-kb-type="guide" type="button" title="技术文档"><span class="ico">▤</span><span class="label">技术文档</span></button>
+              </nav>
+      <div class="nav-sep"></div>
+      <div class="kb-head">知识库</div>
+      <button class="nav-item nav-comp kb-comp-entry" id="ui-nav-components" type="button" title="组件目录"><svg class="ico comp-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.5" y="4.5" width="6" height="6" rx="1.4"></rect><rect x="13.5" y="4.5" width="6" height="6" rx="1.4"></rect><rect x="4.5" y="13.5" width="6" height="6" rx="1.4"></rect><rect x="13.5" y="13.5" width="6" height="6" rx="1.4"></rect></svg><span class="label">组件目录</span></button>
+      <div class="folders kb-tree" id="folders" aria-label="文件夹"></div>
+    </div>
+    <div class="sb-bottom">
+      <div class="sb-tools" id="tb-view">
+        <button class="icon rail-ic" id="btn-toc" type="button" title="大纲">&equiv;</button>
+        <button class="icon rail-ic" id="btn-edit" type="button" title="编辑（E）">&#9999;</button>
+        <button class="icon rail-ic" id="btn-info" type="button" title="属性（&#8997;1）">&#9432;</button>
+        <button class="icon rail-ic" id="btn-width" type="button" title="阅读宽度">&#8596;</button>
+        <button class="icon rail-ic" id="btn-bg" type="button" title="背景">&#127912;</button>
+        <button class="icon rail-ic" id="btn-ask" type="button" title="AI 问答">&#10022;</button>
+      </div>
+      <div class="promo">
+        <div class="promo-title">智能问答</div>
+        <div class="promo-sub">基于你的笔记回答，标明出处</div>
+        <button class="promo-btn" id="ui-promo" type="button">开始提问</button>
+      </div>
+      <div class="util">
+        <button class="util-item" id="btn-rail-settings" type="button" title="设置"><span class="ico">⚙</span><span class="label">设置</span></button>
+        <button class="util-item" id="btn-rail-help" type="button" title="帮助"><span class="ico">?</span><span class="label">帮助</span></button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="workspace">
+
+  <header class="cmdbar">
+    <button class="icon tb-menu" id="btn-menu" type="button" title="列表">&#9776;</button>
+    <div class="cmd-search-wrap">
+      <input class="search" id="search" type="search" autocomplete="off" spellcheck="false" placeholder="搜索笔记、标签、内容…">
+      <span class="cmd-k">&#8984;K</span>
+    </div>
+    <div class="cmd-right">
+      <div class="cmd-quick">
+        <button class="qp" id="health-pill" type="button" title="服务状态"><span class="pill-dot" id="health-dot"></span><span class="qp-x" id="health-text">服务正常</span></button>
+        <button class="qp" id="todo-pill" type="button" title="打开待办中心"><svg class="qp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5h10"></path><path d="M9.5 12h10"></path><path d="M9.5 17.5h10"></path><path d="M4 6.2l1.3 1.3 2-2.1"></path><path d="M4 11.7l1.3 1.3 2-2.1"></path><path d="M4 17.2l1.3 1.3 2-2.1"></path></svg><b id="todo-count">0</b></button>
+        <button class="qp" id="ai-pill" type="button" title="AI 用量"><svg class="qp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.2l1.7 4.1 4.1 1.7-4.1 1.7L12 15.8l-1.7-4.1L6.2 10l4.1-1.7z"></path><path d="M18.2 15.4l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7L15.8 18l1.7-.7z"></path></svg><b id="ai-count">&mdash;</b></button>
+        <button class="qp" id="btn-import" type="button" title="导入" aria-label="导入"><svg class="qp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10.5"></path><path d="M7.8 10.8L12 15l4.2-4.2"></path><path d="M5 19h14"></path></svg></button>
+      </div>
+      <button class="btn-new" id="btn-new" type="button" title="写一条新笔记"><span class="bn-plus">+</span><span class="bn-t">新建</span></button>
+      <button class="qp qp-bell" id="btn-bell" type="button" title="通知"><svg class="qp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.2a5.4 5.4 0 0 1 10.8 0c0 3.1.7 4.4 1.5 5.3H5.1c.8-.9 1.5-2.2 1.5-5.3z"></path><path d="M10.1 18.6a2 2 0 0 0 3.8 0"></path></svg></button>
+      <span class="tb-avatar" title="本地账户 K">K</span>
+      <span class="flash" id="flash" hidden></span>
+      <div class="tb-edit" id="tb-edit" hidden>
+        <span class="tb-state">编辑中</span>
+        <span class="tb-dot">·</span>
+        <button class="tb-link" id="btn-save" type="button">&#8984;S 保存</button>
+        <span class="tb-dot">·</span>
+        <button class="tb-link" id="btn-cancel" type="button">Esc 退出</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="bodyrow">
+
+                <div class="bgpop" id="bgpop" role="dialog" aria-label="背景" hidden>
+          <div class="wpop-head"><span>阅读背景</span></div>
+          <div class="bg-swatches" id="bg-swatches"></div>
+          <p class="bg-hint">只影响你自己这台浏览器</p>
+        </div>
+
+  <aside class="side listcol" id="side">
+    <div class="list-head">
+      <span class="lh-title" id="list-title">全部笔记</span>
+      <span class="lh-count" id="list-count">…</span>
+      <button class="sb-open" id="ui-nav-open" type="button" title="知识库导航">☰</button>
+    </div>
+    <button class="comp-filter" id="comp-chip" type="button" hidden title="清除组件筛选"><span class="cf-k">组件</span><span class="cf-v" id="comp-chip-name"></span><span class="cf-x" aria-hidden="true">✕</span></button>
+    <div class="chips" id="ui-chips" role="tablist" aria-label="笔记类型">
+      <button class="chip active" type="button" data-ui-chip="all" role="tab" aria-selected="true">全部</button>
+      <button class="chip" type="button" data-ui-chip="incident" role="tab" aria-selected="false">故障</button>
+      <button class="chip" type="button" data-ui-chip="problem" role="tab" aria-selected="false">问题</button>
+      <button class="chip" type="button" data-ui-chip="change" role="tab" aria-selected="false">变更</button>
+      <button class="chip" type="button" data-ui-chip="runbook" role="tab" aria-selected="false">Runbook</button>
+      <button class="chip" type="button" data-ui-chip="command" role="tab" aria-selected="false">命令</button>
+      <button class="chip" type="button" data-ui-chip="guide" role="tab" aria-selected="false">文档</button>
+      <button class="filter-btn" id="ui-filter" type="button" title="筛选">&#9783;</button>
+    </div>
+    <div class="filter-bar" id="filter-bar" hidden></div>
+    <div class="quick-wrap">
+      <textarea class="quick" id="quick" rows="1" autocomplete="off" spellcheck="false" placeholder="随手记一条…（Enter 保存）"></textarea>
+      <p class="quick-err" id="quick-err" hidden></p>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="comp-view" id="comp-view" hidden aria-label="组件目录">
+      <div class="comp-tools"><button class="comp-gen" id="comp-gen" type="button">从标签生成</button></div>
+      <div class="comp-grid" id="comp-grid"></div>
+    </div>
+    <button class="list-close" id="list-close" type="button" aria-label="关闭列表" hidden><span class="lc-arrow" aria-hidden="true">←</span><span class="lc-label" id="list-close-label">返回</span></button>
+  </aside>
+
+  <main class="main" id="mid">
+    <div class="docwrap">
+    <div class="col">
+      <section class="home" id="home" hidden></section>
+
+      <section class="comp-page" id="comp-page" hidden></section>
+
+      <article class="read" id="read">
+        <div class="crumb-row">
+          <div class="crumbs" id="ui-crumbs"></div>
+          <div class="doc-actions">
+            <button class="act-btn" id="btn-pin" type="button" title="收藏">☆</button>
+            <button class="act-btn" id="ui-share" type="button" title="分享">↗</button>
+            <button class="act-btn" id="ui-more" type="button" title="更多">⋯</button>
+            <button class="act-btn danger" id="btn-delete" type="button" title="删除">🗑</button>
+          </div>
+        </div>
+        <div class="draft-bar" id="draft-bar" hidden>
+          <button class="btn-mini" id="draft-restore" type="button">恢复</button>
+          <button class="btn-mini" id="draft-discard" type="button">丢弃</button>
+          <span class="draft-text" id="draft-text">这条有未保存的草稿</span>
+        </div>
+        <div class="read-alerts" id="read-alerts" hidden></div>
+        <h1 id="h1"></h1>
+        <div class="meta" id="meta"></div>
+        <div class="doc-tags" id="ui-doc-tags"></div>
+        <div class="body" id="body"></div>
+      </article>
+
+      <section class="edit" id="edit" hidden>
+        <div class="ed-head">
+          <input class="title-input" id="title-input" type="text" spellcheck="false" placeholder="无标题">
+          <button class="ed-folder" id="ed-folder" type="button" hidden></button>
+        </div>
+        <div class="ed-toolbar" id="ed-toolbar">
+          <button class="ed-btn" type="button" data-md="h1" title="标题 1">H1</button>
+          <button class="ed-btn" type="button" data-md="undo" title="撤销（⌘Z）">&#8630;</button>
+          <button class="ed-btn" type="button" data-md="redo" title="重做（⌘⇧Z）">&#8631;</button>
+          <span class="ed-sep"></span>
+          <button class="ed-btn" type="button" data-md="h2" title="标题 2">H2</button>
+          <button class="ed-btn" type="button" data-md="h3" title="标题 3">H3</button>
+          <span class="ed-sep"></span>
+          <button class="ed-btn" type="button" data-md="bold" title="粗体（⌘B）"><b>B</b></button>
+          <button class="ed-btn" type="button" data-md="italic" title="斜体（⌘I）"><i>I</i></button>
+          <button class="ed-btn" type="button" data-md="icode" title="行内代码"><code>code</code></button>
+          <span class="ed-sep"></span>
+          <button class="ed-btn" type="button" data-md="codeblock" title="代码块（⌘⇧C）">&lt;/&gt;</button>
+          <select class="ed-lang" id="ed-code-lang" title="代码块语言">
+            <option value="bash">bash</option>
+            <option value="sql">sql</option>
+            <option value="yaml">yaml</option>
+            <option value="ini">ini</option>
+            <option value="json">json</option>
+            <option value="text">text</option>
+          </select>
+          <button class="ed-btn" type="button" data-md="quote" title="引用">&#10077;</button>
+          <button class="ed-btn" type="button" data-md="ol" title="有序列表">1.</button>
+          <button class="ed-btn" type="button" data-md="ul" title="无序列表">&#8226;</button>
+          <span class="ed-sep"></span>
+          <button class="ed-btn" type="button" data-md="table" title="表格 3×3">&#9638;</button>
+          <button class="ed-btn" type="button" data-md="link" title="链接（⌘K）">&#128279;</button>
+          <button class="ed-btn" type="button" data-md="hr" title="分割线">&mdash;</button>
+          <button class="ed-btn" type="button" data-md="image" title="插入图片">&#128444;</button>
+          <input type="file" id="ed-image" accept="image/*" hidden>
+          <span class="ed-spacer"></span>
+          <span class="ed-modes" id="ed-modes">
+            <button class="ed-mode" type="button" data-mode="edit">纯编辑</button>
+            <button class="ed-mode on" type="button" data-mode="split">分屏</button>
+            <button class="ed-mode" type="button" data-mode="preview">预览</button>
+          </span>
+        </div>
+        <div class="ed-split" id="ed-split" data-mode="split">
+          <textarea class="body-input" id="body-input" spellcheck="false" placeholder="在这里写正文…支持 Markdown（⌘B 粗体 / ⌘⇧C 代码块 / Tab 缩进）"></textarea>
+          <div class="cm-host" id="cm-host" hidden></div>
+          <div class="ed-preview body" id="ed-preview"></div>
+        </div>
+        <p class="edit-hint" id="edit-hint"></p>
+      </section>
+
+      <div class="empty" id="empty" hidden></div>
+
+      <section class="todos" id="todos-view" hidden></section>
+
+      <section class="notes" id="notes-view" hidden></section>
+      <section class="audit" id="audit-view" hidden></section>
+    </div>
+    </div>
+  </main>
+
+  <aside class="toc info" id="toc">
+    <div class="info-tabs" role="tablist" aria-label="右栏">
+      <button class="itab active" id="ui-tab-outline" type="button" role="tab" aria-selected="true">大纲</button>
+      <button class="itab" id="ui-tab-info" type="button" role="tab" aria-selected="false">信息</button>
+    </div>
+    <div class="info-body">
+      <div class="pane" id="ui-pane-outline">
+        <div class="toc-list" id="toc-list"></div>
+      </div>
+      <div class="pane hidden" id="ui-pane-info">
+        <div class="group">
+          <div class="group-title">所属知识库</div>
+          <div class="meta-row"><span class="meta-label">文件夹</span><span class="ell" id="ui-kb">未分类</span></div>
+          <div class="meta-row" id="row-status" hidden><span class="meta-label">状态</span><select class="status-select" id="ui-status" aria-label="切换状态"></select></div>
+          <div class="meta-row" id="row-systems" hidden><span class="meta-label">组件</span><span class="ell" id="ui-systems"></span></div>
+          <div class="meta-row" id="row-risk" hidden><span class="meta-label">风险</span><span class="ell" id="ui-risk"></span></div>
+          <div class="meta-row" id="row-env" hidden><span class="meta-label">环境</span><span class="ell" id="ui-env"></span></div>
+          <div class="meta-row" id="row-expires" hidden><span class="meta-label">有效期</span><span class="ell" id="ui-expires"></span></div>
+        </div>
+        <div class="group">
+          <div class="group-title">标签</div>
+          <div class="pill-wrap" id="ui-tags"><span class="pill-add" id="ui-tag-add" role="button" tabindex="0">＋ 添加标签</span></div>
+        </div>
+        <div class="group">
+          <div class="group-title">可见范围</div>
+          <button class="pill-select" id="ui-vis" type="button"><span class="ell">仅自己</span><span class="car">⌄</span></button>
+        </div>
+        <div class="group">
+          <div class="group-title">相关笔记</div>
+          <div id="ui-rel"></div>
+        </div>
+        <div class="group">
+          <div class="group-title">快捷操作</div>
+          <div class="qa-row" id="ui-acts">
+            <button class="qa" type="button" data-act="edit">编辑</button>
+            <button class="qa" type="button" data-act="copy">复制链接</button>
+            <button class="qa" type="button" data-act="export">导出</button>
+            <button class="qa danger" type="button" data-act="delete">删除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+  </div>
+  </div>
+</div>
+
+<div class="search-scrim" id="search-scrim" hidden></div>
+<div class="search-pop" id="search-pop" role="dialog" aria-label="搜索" hidden>
+  <input class="search-input" id="search-input" type="text" placeholder="搜索标题、正文、标签…" autocomplete="off" spellcheck="false">
+  <div class="search-list" id="search-list"></div>
+  <div class="search-foot"><span id="search-foot">↑↓ 选择 · Enter 打开 · Esc 关闭</span><span class="search-meta" id="search-meta"></span></div>
+</div>
+
+<aside class="ai-panel" id="ai-panel" aria-label="AI 页边批注" hidden>
+  <div class="ai-head">
+    <span class="ai-head-t">页边批注</span>
+    <span class="ai-head-s">据本页提问</span>
+    <button class="ai-x" id="ai-close" type="button" title="收起 (Esc)" aria-label="收起">✕</button>
+  </div>
+  <div class="ai-log" id="ai-log"></div>
+  <form class="ai-form" id="ai-form" autocomplete="off">
+    <div class="ai-quick" id="ai-quick">
+      <button class="ai-q-chip" type="button" data-q="这一页讲了什么？">这页讲了什么</button>
+      <button class="ai-q-chip" type="button" data-q="关键命令有哪些？">关键命令</button>
+      <button class="ai-q-chip" type="button" data-q="容易出错的地方是什么？">易错点</button>
+    </div>
+    <div class="ai-compose">
+      <textarea class="ai-input" id="ai-input" rows="2" placeholder="问一句，例如：Jenkins 部署要注意哪些问题？" spellcheck="false"></textarea>
+      <button class="btn btn-primary ai-send" id="ai-send" type="submit">发送</button>
+    </div>
+    <div class="ai-actions">
+      <button class="ai-expand" id="ai-expand" type="button">展开为工作台 →</button>
+    </div>
+    <div class="ai-foot">
+      <span class="ai-foot-l" id="ai-egress"></span>
+      <span class="ai-foot-r" id="ai-meta">AI 未配置</span>
+    </div>
+  </form>
+</aside>
+
+<div class="wb" id="wb" hidden aria-label="AI 工作台">
+  <header class="wb-top">
+    <div class="wb-brand"><span class="wb-seal" aria-hidden="true">案</span><span class="wb-name">工作台</span></div>
+    <nav class="wb-modes" id="wb-modes" role="tablist" aria-label="问答模式">
+      <button class="wb-mode is-on" type="button" role="tab" aria-selected="true" data-mode="qa">知识问答</button>
+      <button class="wb-mode" type="button" role="tab" aria-selected="false" data-mode="diagnose">故障诊断</button>
+      <button class="wb-mode" type="button" role="tab" aria-selected="false" data-mode="command">命令助手</button>
+      <button class="wb-mode" type="button" role="tab" aria-selected="false" data-mode="runbook">方案生成</button>
+    </nav>
+    <div class="wb-actions">
+      <button class="wb-btn wb-only-narrow" id="wb-hist-btn" type="button" aria-expanded="false">会话</button>
+      <button class="wb-btn wb-only-narrow" id="wb-ctx-btn" type="button" aria-expanded="false">上下文</button>
+      <button class="wb-btn" id="wb-back" type="button">回到阅读</button>
+    </div>
+  </header>
+  <div class="wb-body">
+    <aside class="wb-hist" id="wb-hist" aria-label="会话历史">
+      <div class="wb-hist-h"><span>会话</span><span class="wb-hist-n" id="wb-hist-n"></span></div>
+      <button class="wb-new" id="wb-new" type="button">新建对话</button>
+      <div class="wb-hist-list" id="wb-hist-list"></div>
+      <p class="wb-hist-foot">存在本机浏览器 · 最多 20 条</p>
+    </aside>
+    <section class="wb-stage" aria-label="对话">
+      <div class="wb-thread" id="wb-thread"></div>
+      <form class="wb-form" id="wb-form" autocomplete="off">
+        <div class="wb-compose">
+          <textarea class="wb-input" id="wb-input" rows="2" placeholder="问一句，答案会按步骤展开并附上引用原文" spellcheck="false"></textarea>
+          <button class="wb-send" id="wb-send" type="submit">发送</button>
+        </div>
+        <div class="wb-foot"><span class="wb-foot-l" id="wb-egress"></span><span class="wb-foot-r" id="wb-meta"></span></div>
+      </form>
+    </section>
+    <aside class="wb-ctx" id="wb-ctx" aria-label="知识上下文"></aside>
+  </div>
+  <button class="wb-scrim" id="wb-scrim" type="button" aria-label="收起侧栏" hidden></button>
+</div>
+
+<div class="wpop" id="wpop" role="dialog" aria-label="阅读宽度" hidden>
+  <div class="wpop-head"><span>阅读宽度</span><span class="wpop-val" id="wpop-val">780px</span></div>
+  <input class="wpop-range" id="wpop-range" type="range" min="560" max="1100" step="10" value="780" aria-label="阅读宽度">
+  <div class="wpop-presets">
+    <button class="wpop-preset" type="button" data-w="auto">自适应</button>
+    <button class="wpop-preset" type="button" data-w="648">窄 648</button>
+    <button class="wpop-preset" type="button" data-w="720">标准 720</button>
+    <button class="wpop-preset" type="button" data-w="900">宽 900</button>
+  </div>
+  <p class="wpop-hint">快捷键 [ 和 ] 微调（每次 40px）</p>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+
+<aside class="rail" id="info-drawer" aria-hidden="true">
+  <div class="rail-head">
+    <strong>属性</strong>
+    <button class="icon" id="info-close" type="button" title="关闭">×</button>
+  </div>
+  <div class="rail-body">
+    <section class="ai-block" aria-label="AI 摘要">
+      <div class="ai-head"><span>AI 摘要</span><span class="ai-badge" id="ai-badge" hidden>缓存</span></div>
+      <div class="ai-body" id="ai-body"><p class="ai-note">AI 未配置</p></div>
+    </section>
+    <details open>
+      <summary>属性</summary>
+      <div class="kv" id="p-props"></div>
+    </details>
+    <details>
+      <summary>证据链</summary>
+      <div class="kv" id="p-evidence"></div>
+    </details>
+    <details>
+      <summary>关联</summary>
+      <div class="kv" id="p-related"></div>
+    </details>
+    <details>
+      <summary>变更点</summary>
+      <div class="kv" id="p-changes"></div>
+    </details>
+    <details id="hist-box">
+      <summary>历史版本</summary>
+      <div class="kv" id="p-history"></div>
+    </details>
+    <details id="links-box">
+      <summary>相关笔记</summary>
+      <div class="kv" id="p-links"></div>
+    </details>
+    <div class="rail-foot">
+      <button class="btn btn-block" id="btn-export-md" type="button">导出 Markdown</button>
+      <button class="btn btn-block" id="btn-export-html" type="button">导出 HTML</button>
+      <button class="btn btn-block" id="btn-export-zip" type="button">下载全部（zip）</button>
+      <button class="btn btn-block" id="btn-reformat" type="button">重新排版（补标题/表格/列表）</button>
+    </div>
+  </div>
+</aside>
+
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <strong>导入</strong>
+    <button class="icon" id="drawer-close" type="button" title="关闭">×</button>
+  </div>
+  <div class="drawer-tabs" role="tablist">
+    <button class="tab on" id="tab-transcript" type="button" role="tab">排障转录</button>
+    <button class="tab" id="tab-wechat" type="button" role="tab">公众号文章</button>
+    <button class="tab" id="tab-batch" type="button" role="tab">批量链接</button>
+    <button class="tab" id="tab-html" type="button" role="tab">HTML 文件</button>
+    <button class="tab" id="tab-files" type="button" role="tab">文件</button>
+  </div>
+  <div class="drawer-body">
+    <div class="tab-pane" id="pane-html" hidden>
+      <p class="hint">选择本地保存的网页（.html / .htm），自动提取正文并转成 Markdown 入库；可一次选多个。</p>
+      <label class="fld"><span>文件</span><input id="html-file" type="file" accept=".html,.htm,text/html" multiple></label>
+      <p class="err" id="html-err" hidden></p>
+      <div id="html-list" class="batch-list"></div>
+    </div>
+    <div class="tab-pane" id="pane-files" hidden>
+      <p class="hint">支持 .md / .txt / .html / .pdf / .docx；单文件上限 70MB。PDF 需带文字层，扫描件请先转成文字版。</p>
+      <label class="fld"><span>文件</span><input id="file-input" type="file" multiple accept=".md,.markdown,.txt,.text,.html,.htm,.pdf,.docx"></label>
+      <button class="drop-zone" id="file-drop" type="button">把文件拖到这里，或点上面的选择按钮</button>
+      <p class="err" id="file-err" hidden></p>
+      <div id="file-list" class="batch-list"></div>
+    </div>
+    <div class="tab-pane" id="pane-batch" hidden>
+      <p class="hint">一行一个链接，公众号与普通网页自动区分；后台逐条抓取，间隔 2.5 秒避免被拦。已导入过的链接会自动跳过。</p>
+      <textarea class="paste" id="batch-urls" spellcheck="false" rows="7" placeholder="https://mp.weixin.qq.com/s/xxxxxxxx
+https://example.com/article"></textarea>
+      <div class="row">
+        <button class="btn-primary" id="btn-batch" type="button">开始导入</button>
+        <span class="hint" id="batch-hint">一次最多 50 条</span>
+      </div>
+      <p class="err" id="batch-err" hidden></p>
+      <div id="batch-list" class="batch-list"></div>
+    </div>
+    <div class="tab-pane" id="pane-transcript">
+    <p class="hint">粘贴终端转录 → 解析（不落库）→ 左命令流 / 右输出 → 复盘草稿 → 保存为 incident。</p>
+    <textarea class="paste" id="paste" spellcheck="false" placeholder="[user@jumpbox ~]# df -h&#10;Filesystem  Size  Used Avail Use% Mounted on&#10;/dev/vda1        40G   40G     0 100% /"></textarea>
+    <div class="row">
+      <button class="btn-primary" id="btn-parse" type="button">解析</button>
+      <span class="hint" id="parse-hint">Ctrl+Enter 也可解析</span>
+    </div>
+    <p class="err" id="parse-err" hidden></p>
+
+    <div id="parse-out" hidden>
+      <div class="split">
+        <div class="split-col">
+          <div class="col-head">命令流</div>
+          <div class="cmds" id="cmds"></div>
+        </div>
+        <div class="split-col">
+          <div class="col-head">输出</div>
+          <div class="out-pane" id="outpane"></div>
+        </div>
+      </div>
+      <div class="review" id="review"></div>
+      <div class="import-form">
+        <label class="fld"><span>标题</span><input id="imp-title" type="text" placeholder="缺省用解析器建议的标题"></label>
+        <label class="fld"><span>影响范围</span><input id="imp-impact" type="text" placeholder="可选，例如：订单接口 5xx 约 4 分钟"></label>
+        <div class="row">
+          <button class="btn" id="btn-ai-draft" type="button">✨ AI 生成草稿</button>
+          <button class="btn-primary" id="btn-save-import" type="button">保存为 incident</button>
+          <span class="err" id="imp-msg"></span>
+        </div>
+        <div class="draft-out" id="draft-out" hidden></div>
+      </div>
+    </div>
+    </div>
+
+    <div class="tab-pane" id="pane-wechat" hidden>
+      <div class="seg-ctl" id="wx-mode">
+        <button class="seg on" type="button" data-mode="paste">粘贴正文</button>
+        <button class="seg" type="button" data-mode="url">文章链接</button>
+      </div>
+
+      <div id="wx-paste-box">
+        <p class="hint">在浏览器打开文章 → Ctrl+A / Ctrl+C → 粘到这里。剪贴板里有 HTML 就优先用 HTML，整页粘贴也行。</p>
+        <textarea class="paste wx-paste" id="wx-html" rows="9" spellcheck="false" placeholder="粘贴公众号文章正文或整页 HTML…"></textarea>
+        <p class="hint note" id="wx-note" hidden></p>
+        <div class="row">
+          <button class="btn-primary" id="wx-parse" type="button">解析</button>
+          <span class="hint" id="wx-parse-hint">粘贴后点解析；富文本会优先用剪贴板 HTML</span>
+        </div>
+      </div>
+
+      <div id="wx-url-box" hidden>
+        <input class="wx-url" id="wx-url" type="text" spellcheck="false" placeholder="https://mp.weixin.qq.com/s/…">
+        <p class="hint warn">微信会拦截服务器抓取，成功率很低；失败请改用「粘贴正文」。</p>
+        <div class="row">
+          <button class="btn-primary" id="wx-try" type="button">尝试解析</button>
+          <span class="hint">只允许 mp.weixin.qq.com 文章链接</span>
+        </div>
+      </div>
+
+      <p class="err" id="wx-err" hidden></p>
+
+      <div class="wx-hint" id="wx-hint" hidden>
+        <div class="wx-hint-head">下一步怎么做</div>
+        <pre id="wx-hint-text"></pre>
+      </div>
+
+      <div id="wx-preview" hidden>
+        <label class="fld"><span>标题</span><input id="wx-title" type="text" placeholder="文章标题"></label>
+        <div class="wx-meta" id="wx-meta"></div>
+        <div class="wx-warn" id="wx-warnings" hidden></div>
+        <div class="wx-md" id="wx-md"></div>
+        <div class="row">
+          <button class="btn-primary" id="wx-save" type="button" disabled>保存为文档</button>
+          <span class="hint" id="wx-save-hint">先解析</span>
+        </div>
+      </div>
+
+      <div class="bm">
+        <p class="bm-title">更省事的办法：书签</p>
+        <p class="hint">把下面两个书签都拖到书签栏；在公众号文章页点一下即可（服务端抓不了微信，这一步必须在你自己的浏览器里发生）。</p>
+        <p class="hint off" id="bm-note" hidden></p>
+        <p class="bm-row">
+          <a class="bm-link" id="bm-ingest" href="/static/javascript:;" draggable="true" title="拖到书签栏：文章页点一下，直接存进 ops-kb">存入 ops-kb</a>
+          <a class="bm-link" id="bm-copy" href="/static/javascript:;" draggable="true" title="拖到书签栏：文章页点一下，只复制正文">复制正文</a>
+        </p>
+        <p class="hint">「存入 ops-kb」直接入库；若提示 CORS/网络错误，说明 8443 未对公网放行或当前走隧道，改用「复制正文」。</p>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<div class="tpl-menu" id="tpl-menu" hidden></div>
+<div class="toast" id="ui-toast" role="status" aria-live="polite" hidden>
+  <div class="toast-t" id="ui-toast-title"></div>
+  <div class="toast-d" id="ui-toast-desc"></div>
+</div>
+
+<div class="comp-modal" id="filter-modal" hidden>
+  <div class="cm-mask" id="filter-mask"></div>
+  <div class="cm-panel cm-panel-wide" id="filter-panel" role="dialog" aria-modal="true" aria-labelledby="filter-title" tabindex="-1">
+    <div class="cm-head">
+      <strong class="cm-title" id="filter-title">多条件筛选</strong>
+      <button class="cm-x" id="filter-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="filter-groups" id="filter-groups"></div>
+    <div class="cm-foot">
+      <button class="cm-btn" id="filter-reset" type="button">清除</button>
+      <button class="cm-btn cm-primary" id="filter-apply" type="button">应用</button>
+    </div>
+  </div>
+</div>
+
+<div class="comp-modal" id="settings-modal" hidden>
+  <div class="cm-mask" id="settings-mask"></div>
+  <div class="cm-panel settings-panel" id="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+    <div class="cm-head">
+      <strong class="cm-title" id="settings-title">设置</strong>
+      <button class="cm-x" id="settings-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="settings-body" id="settings-body"></div>
+  </div>
+</div>
+
+<div class="comp-modal" id="comp-modal" hidden>
+  <div class="cm-mask" id="comp-modal-mask"></div>
+  <div class="cm-panel" id="comp-modal-panel" role="dialog" aria-modal="true" aria-labelledby="cm-title" tabindex="-1">
+    <div class="cm-head">
+      <strong class="cm-title" id="cm-title">从标签生成组件</strong>
+      <button class="cm-x" id="cm-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <p class="cm-hint">勾选标签，把它们并进命中笔记的 <code>systems</code> 字段。不改正文，也不改更新时间。</p>
+    <div class="cm-list" id="cm-list"></div>
+    <p class="cm-preview" id="cm-preview" hidden></p>
+    <div class="cm-foot">
+      <button class="cm-btn" id="cm-cancel" type="button">取消</button>
+      <button class="cm-btn cm-primary" id="cm-gen" type="button" disabled>生成</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-scrim" id="modal-scrim" hidden></div>
+<div class="modal" id="modal" role="dialog" aria-label="预览" hidden>
+  <div class="modal-head"><strong id="modal-title">预览</strong><button class="icon" id="modal-close" type="button" title="关闭">×</button></div>
+  <div class="modal-body" id="modal-body"></div>
+  <div class="modal-foot" id="modal-foot"></div>
+</div>
+
+<div class="confirm-scrim" id="reformat-scrim" hidden>
+  <div class="confirm" role="dialog" aria-modal="true" aria-labelledby="reformat-title">
+    <h2 id="reformat-title">重新排版这条笔记？</h2>
+    <p class="confirm-body" id="reformat-body"></p>
+    <div class="confirm-actions">
+      <button class="btn" id="reformat-cancel" type="button">取消</button>
+      <button class="btn btn-primary" id="reformat-ok" type="button">应用</button>
+    </div>
+  </div>
+</div>
+<div class="confirm-scrim guard-scrim" id="guard-scrim" hidden>
+  <div class="confirm" role="dialog" aria-modal="true" aria-labelledby="guard-title">
+    <h2 id="guard-title">还有没保存的输入</h2>
+    <p id="guard-note">退出编辑会丢掉刚才的输入。</p>
+    <div class="confirm-actions">
+      <button class="btn" id="guard-cancel" type="button">取消</button>
+      <button class="btn" id="guard-discard" type="button">放弃修改</button>
+      <button class="btn btn-primary" id="guard-save" type="button">保存并离开</button>
+    </div>
+  </div>
+</div>
+<div class="confirm-scrim" id="confirm-scrim" hidden>
+  <div class="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">删除这条笔记？</h2>
+    <p>将移入回收站 <code>_trash/</code>，7 天内可在服务器上找回。</p>
+    <div class="confirm-actions">
+      <button class="btn" id="confirm-cancel" type="button">取消</button>
+      <button class="btn btn-danger" id="confirm-ok" type="button">删除</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    function load(src) {
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+    }
+    function fail(err) {
+      var mid = document.getElementById("mid");
+      var box = document.createElement("div");
+      box.className = "boot-err";
+      box.textContent = "前端脚本加载失败：" + ((err && err.message) || err);
+      mid.appendChild(box);
+    }
+    load("/static/md.js")
+      .catch(function () { return load("./md.js"); })
+      .catch(function () {})
+      .then(function () { return import("/static/app.js"); })
+      .catch(function () { return import("./app.js"); })
+      .catch(fail);
+  })();
+</script>
+  <script>
+    /* PWA 的 Service Worker 已停用：它的缓存会让部署后的 CSS/JS 长时间不生效，
+       这里主动注销所有旧 registrations 并清空 cache，避免继续命中旧文件。 */
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { r.unregister(); });
+      }).catch(function () {});
+      if (window.caches && caches.keys) {
+        caches.keys().then(function (keys) {
+          keys.forEach(function (k) { caches.delete(k); });
+        }).catch(function () {});
+      }
+    }
+  </script>
+  <nav id="mnav" aria-label="主导航">
+    <button type="button" data-rail="btn-rail-home" aria-label="首页">⌂<span>首页</span></button>
+    <button type="button" data-rail="btn-menu" aria-label="笔记列表">☰<span>笔记</span></button>
+    <button type="button" data-rail="btn-menu" data-then="btn-rail-fav" aria-label="收藏">★<span>收藏</span></button>
+    <button type="button" data-rail="btn-rail-todos" aria-label="待办">☑<span>待办</span></button>
+    <button type="button" data-cycle="bg" aria-label="背景">🎨<span>背景</span></button>
+    <button type="button" data-rail="btn-info" aria-label="工具">ⓘ<span>工具</span></button>
+    <button type="button" data-toc="1" aria-label="大纲">≡<span>大纲</span></button>
+  </nav>
+</body>
+</html>

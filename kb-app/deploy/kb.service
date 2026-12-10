@@ -1,0 +1,24 @@
+[Unit]
+Description=ops-kb personal knowledge base (draft)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/kb/app
+Environment=KB_VAULT=/srv/kb-vault
+Environment=KB_INGEST_TOKEN_FILE=/etc/kb/ingest.token
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/kb/app/server/main.py --host 127.0.0.1 --port 8481
+Restart=always
+RestartSec=3
+MemoryMax=648M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/kb-vault /var/lib/kb
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

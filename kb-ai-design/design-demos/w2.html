@@ -1,0 +1,1488 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ops-kb · 夜间值班台</title>
+<style>
+/* ── tokens ─────────────────────────────────────────────── */
+:root{
+  --bg:#0E1116; --panel:#151A21; --panel2:#10151B; --raise:#181F27;
+  --line:rgba(255,255,255,.09); --soft:rgba(255,255,255,.05);
+  --tx:#D6DEE7; --tx2:#B3BDC9; --tx3:#9AA4AF;
+  --green:#3FB950; --green-t:rgba(63,185,80,.12); --green-b:rgba(63,185,80,.38);
+  --amber:#D29922; --amber-t:rgba(210,153,34,.10); --amber-b:rgba(210,153,34,.36);
+  --red:#F85149; --red-t:rgba(248,81,73,.10); --red-b:rgba(248,81,73,.36);
+  --sans:'Noto Sans CJK SC',system-ui,sans-serif;
+  --mono:'Noto Sans Mono CJK SC',ui-monospace,monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--bg);color:var(--tx);font-family:var(--sans);
+  font-size:15px;line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:1px solid var(--green);outline-offset:2px}
+::selection{background:rgba(63,185,80,.24)}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#2A323C;border:2px solid transparent;background-clip:padding-box;border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+kbd{
+  font-family:var(--mono);font-size:12px;line-height:17px;padding:0 4px;
+  border:1px solid var(--line);border-bottom-color:rgba(255,255,255,.18);
+  border-radius:2px;color:var(--tx3);background:#0B0F14;white-space:nowrap;
+}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.dim{color:var(--tx3)}
+.ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+code{font-family:var(--mono);font-size:14px;color:#BFD3E3;background:#0B0F14;border:1px solid var(--soft);border-radius:2px;padding:0 4px;overflow-wrap:anywhere}
+
+/* ── shell ──────────────────────────────────────────────── */
+.app{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+
+/* ── top bar ────────────────────────────────────────────── */
+.bar{
+  flex:0 0 52px;display:flex;align-items:center;gap:14px;padding:0 16px;
+  border-bottom:1px solid var(--line);background:var(--panel2);min-width:0;
+}
+.brand{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+.brand .mark{width:18px;height:18px;display:grid;place-items:center;color:var(--green)}
+.brand .mark svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.brand b{font-size:15px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.brand em{
+  font-family:var(--mono);font-style:normal;font-size:12px;letter-spacing:.17em;
+  color:var(--tx3);padding-left:10px;border-left:1px solid var(--line);white-space:nowrap;
+}
+.search{
+  display:flex;align-items:center;gap:8px;height:29px;flex:0 1 250px;min-width:110px;
+  border:1px solid var(--line);background:#0B0F14;border-radius:2px;padding:0 8px;
+}
+.search svg{width:12px;height:12px;fill:none;stroke:var(--tx3);stroke-width:1.4;stroke-linecap:round}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--tx);font-family:var(--sans);font-size:12.5px}
+.search input::placeholder{color:#828D9A}
+.bar-r{margin-left:auto;display:flex;align-items:center;gap:14px;flex:0 0 auto}
+.clock{font-family:var(--mono);font-size:12px;color:var(--tx3);letter-spacing:.06em;white-space:nowrap}
+.live{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;letter-spacing:.03em;color:var(--tx2);white-space:nowrap}
+.led{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 0 2px rgba(63,185,80,.13);flex:0 0 auto}
+.led.a{background:var(--amber);box-shadow:0 0 0 2px rgba(210,153,34,.14)}
+.led.r{background:var(--red);box-shadow:0 0 0 2px rgba(248,81,73,.14)}
+.quota{font-family:var(--mono);font-size:12px;color:var(--tx3);white-space:nowrap}
+.quota b{color:var(--tx2);font-weight:400}
+.hot{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px 0 5px;
+  border:1px solid var(--line);border-radius:2px;background:#0B0F14;color:var(--tx3);
+  font-family:var(--mono);font-size:12px;letter-spacing:.03em;white-space:nowrap;
+}
+.hot:hover{border-color:var(--green-b);color:var(--tx)}
+.hot kbd{border-color:var(--soft);color:var(--tx2)}
+.bar-sep{width:1px;height:18px;background:var(--line);flex:0 0 auto}
+.app[data-view="ws"] .bar{display:none}
+
+/* ── reading state ──────────────────────────────────────── */
+.read{flex:1;min-height:0;display:grid;grid-template-columns:236px minmax(0,1fr) 344px}
+.notes{
+  min-height:0;display:flex;flex-direction:column;background:var(--panel2);
+  border-right:1px solid var(--line);
+}
+.notes-top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:14px 16px 6px}
+.notes-top .mono{font-size:12px;letter-spacing:.16em;color:var(--tx3)}
+.notes-top b{font-family:var(--mono);font-size:12px;font-weight:400;color:var(--tx2)}
+.nsearch{
+  flex:0 0 auto;display:flex;align-items:center;gap:7px;margin:6px 14px 4px;height:28px;
+  border:1px solid var(--line);background:#0B0F14;padding:0 8px;border-radius:2px;
+}
+.nsearch svg{width:11px;height:11px;fill:none;stroke:var(--tx3);stroke-width:1.4;stroke-linecap:round}
+.nsearch input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--tx);font-size:12px;font-family:var(--sans)}
+.nlist{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px 0 18px}
+.nsect{
+  display:flex;align-items:center;justify-content:space-between;padding:15px 16px 5px;
+  font-family:var(--mono);font-size:12px;letter-spacing:.15em;color:var(--tx3);
+}
+.note{
+  display:flex;gap:9px;width:100%;padding:8px 14px 8px 14px;border-left:2px solid transparent;
+  font-size:14px;line-height:1.5;color:var(--tx2);
+}
+.note .idx{font-family:var(--mono);font-size:12px;color:#828D9A;padding-top:3px;flex:0 0 14px}
+.note .nt{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.note:hover{background:rgba(255,255,255,.03);color:var(--tx)}
+.note.on{background:rgba(63,185,80,.07);border-left-color:var(--green);color:#E6EDF3}
+.note.on .idx{color:var(--green)}
+.note .nb{font-family:var(--mono);font-size:12px;color:var(--green);border:1px solid var(--green-b);padding:0 3px;line-height:16px;margin-left:4px;vertical-align:1px}
+.notes-foot{flex:0 0 auto;border-top:1px solid var(--line);padding:9px 14px;font-family:var(--mono);font-size:12px;color:var(--tx3);display:flex;justify-content:space-between;gap:8px}
+
+/* document column */
+.doc-col{position:relative;min-width:0;overflow-y:auto;overflow-x:hidden;background:var(--bg)}
+.doc-inner{max-width:780px;padding:34px 46px 110px 28px}
+.crumb{font-family:var(--mono);font-size:12px;letter-spacing:.05em;color:var(--tx3)}
+.crumb .sl{color:#7C8794;padding:0 6px}
+.doc-h1{font-size:27px;line-height:1.34;font-weight:600;letter-spacing:-.01em;margin:10px 0 0;color:#ECF2F8}
+.doc-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:9px;font-family:var(--mono);font-size:12px;color:var(--tx3)}
+.doc-meta .sp{color:#7C8794}
+.doc-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.ask-btn{
+  display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 11px;
+  border:1px solid var(--green-b);background:rgba(63,185,80,.07);color:#7EE787;
+  font-size:12.5px;font-weight:600;border-radius:2px;
+}
+.ask-btn:hover{background:rgba(63,185,80,.13)}
+.ask-btn .ar{font-family:var(--mono);font-weight:400}
+.ghost{font-size:12px;color:var(--tx3);height:30px;display:inline-flex;align-items:center}
+.ghost:hover{color:var(--tx2)}
+.tdot{color:#7C8794;font-family:var(--mono);font-size:12px}
+.doc{padding-top:18px}
+.doc .blk{position:relative;padding-left:34px;margin:0 0 4px}
+.doc .mk{
+  position:absolute;left:0;top:6px;font-family:var(--mono);font-size:12px;
+  letter-spacing:.04em;color:#828D9A;
+}
+.doc p{margin:0 0 16px;font-size:15.5px;line-height:1.78;color:#C7D1DC;overflow-wrap:break-word}
+.doc h2{font-size:18px;line-height:1.5;font-weight:600;margin:26px 0 9px;color:#E3EAF2;letter-spacing:.005em}
+.doc h2 .h2m{font-family:var(--mono);font-size:12px;color:var(--tx3);font-weight:400;margin-left:8px;letter-spacing:.08em}
+.forms{margin:0 0 22px;border-top:1px solid var(--soft)}
+.forms>div{display:grid;grid-template-columns:176px minmax(0,1fr);gap:0 20px;padding:11px 0;border-bottom:1px solid var(--soft)}
+.forms dt{font-size:14px;font-weight:600;line-height:1.65;color:#DCE4EC}
+.forms dd{margin:0;font-size:14.5px;line-height:1.7;color:var(--tx2)}
+.gap{display:flex;align-items:center;gap:12px;margin:26px 0 8px;padding-left:34px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:#828D9A}
+.gap::before,.gap::after{content:"";height:1px;background:var(--line);flex:1}
+.tw{overflow-x:auto;margin:0 0 18px;border-top:1px solid var(--soft)}
+.cmds{width:100%;border-collapse:collapse;font-size:14px;min-width:520px}
+.cmds th{font-family:var(--mono);font-size:12px;font-weight:400;color:var(--tx3);letter-spacing:.12em;text-align:left;padding:8px 0;border-bottom:1px solid var(--line)}
+.cmds td{padding:9px 0;border-bottom:1px solid var(--soft);vertical-align:top;line-height:1.65}
+.cmds td:first-child{width:132px;padding-right:16px;font-size:12.5px;color:var(--tx3)}
+.cmds code{background:none;border:0;padding:0;font-size:14px;color:#C9D6E2}
+.blk.hit{background:rgba(63,185,80,.05);box-shadow:inset 2px 0 0 var(--green)}
+.loc{
+  position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:9px;
+  padding:8px 16px;background:rgba(14,17,22,.94);border-bottom:1px solid var(--green-b);
+  font-family:var(--mono);font-size:12px;color:#7EE787;
+}
+.loc .ltag{border:1px solid var(--green-b);padding:0 4px;line-height:17px;font-size:12px;letter-spacing:.08em}
+
+/* light panel */
+.light{
+  min-height:0;display:flex;flex-direction:column;background:var(--panel);
+  border-left:1px solid var(--line);
+}
+.light-top{
+  flex:0 0 42px;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:0 16px;border-bottom:1px solid var(--line);
+}
+.light-top .mono{font-size:12px;letter-spacing:.17em;color:var(--tx3)}
+.light-body{flex:1;min-height:0;overflow-y:auto;padding:16px 16px 14px}
+.lq .tag{
+  display:inline-block;font-family:var(--mono);font-size:12px;line-height:17px;padding:0 4px;
+  border:1px solid var(--green-b);color:var(--green);letter-spacing:.08em;margin-bottom:7px;
+}
+.lq h2{font-size:16.5px;line-height:1.5;font-weight:600;margin:0 0 12px;color:#E8EFF6;letter-spacing:-.005em}
+.lans p{font-size:15px;line-height:1.75;color:#C3CDD8;margin:0 0 11px;overflow-wrap:break-word}
+.lans code{font-size:13px}
+.lans .cite{font-family:var(--mono);font-size:12px;color:var(--green);vertical-align:.35em;margin-left:2px}
+.lev-head{display:flex;align-items:center;justify-content:space-between;margin:14px 0 7px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--tx3)}
+.lev-row{
+  display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 8px;width:100%;
+  padding:9px 10px;border:1px solid var(--line);background:#12171E;margin-bottom:6px;border-radius:2px;
+}
+.lev-row:hover{border-color:var(--green-b);background:#141B23}
+.lev-row .n{font-family:var(--mono);font-size:12px;color:var(--green);padding-top:2px}
+.lev-row .t{font-size:14px;line-height:1.45;color:#DCE4EC;min-width:0;overflow-wrap:anywhere}
+.lev-row .m{grid-column:2;font-family:var(--mono);font-size:12px;color:var(--tx3);display:flex;justify-content:space-between;gap:8px;margin-top:3px}
+.lev-row .j{color:#7EE787;white-space:nowrap}
+.lfoot{
+  margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);
+  font-family:var(--mono);font-size:12px;line-height:1.75;color:var(--tx3);letter-spacing:.01em;
+}
+.lnext{margin:13px 0 2px;padding-top:11px;border-top:1px solid var(--line)}
+.lnext-h{font-family:var(--mono);font-size:12px;letter-spacing:.13em;color:var(--tx3);margin-bottom:7px}
+.lchips{display:flex;flex-wrap:wrap;gap:6px}
+.lchip{font-family:inherit;font-size:12.5px;line-height:1.4;color:#B7C2CE;background:#111820;border:1px solid rgba(255,255,255,.10);border-radius:4px;padding:5px 8px;cursor:pointer;transition:color .15s,border-color .15s,background .15s}
+.lchip:hover,.lchip:focus-visible{color:var(--green);border-color:rgba(63,185,80,.5);background:#0E1A12;outline:none}
+.expand{
+  flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:8px;height:46px;
+  border-top:1px solid var(--green-b);background:linear-gradient(180deg,rgba(63,185,80,.13),rgba(63,185,80,.05));
+  color:#8FE39A;font-size:14px;font-weight:600;letter-spacing:.02em;
+}
+.expand:hover{background:rgba(63,185,80,.16)}
+.expand kbd{background:rgba(0,0,0,.3);color:#8FE39A;border-color:rgba(63,185,80,.3)}
+
+/* ── workspace ──────────────────────────────────────────── */
+.ws{height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
+.ws-top{
+  flex:0 0 52px;display:flex;align-items:center;gap:16px;padding:0 14px;
+  border-bottom:1px solid var(--line);background:var(--panel2);min-width:0;
+}
+.ws-brand{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;padding-right:12px;border-right:1px solid var(--line);color:var(--green)}
+.ws-brand svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.ws-brand b{font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--tx2);letter-spacing:.01em}
+.ws-back{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 8px 0 4px;border:1px solid var(--line);border-radius:2px;color:var(--tx2);font-size:12px;flex:0 0 auto}
+.ws-back:hover{color:var(--tx);border-color:rgba(255,255,255,.18)}
+.ws-back kbd{margin-left:2px}
+.modes{display:flex;align-items:center;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none}
+.modes::-webkit-scrollbar{display:none}
+.mode{
+  display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;flex:0 0 auto;
+  border:1px solid transparent;border-radius:2px;color:var(--tx3);font-size:12.5px;white-space:nowrap;
+}
+.mode i{font-family:var(--mono);font-style:normal;font-size:12px;color:#828D9A;letter-spacing:.02em}
+.mode:hover{color:var(--tx2);background:rgba(255,255,255,.03)}
+.mode.on{color:#E6EDF3;background:rgba(63,185,80,.08);border-color:var(--green-b);box-shadow:inset 0 -2px 0 var(--green)}
+.mode.on i{color:var(--green)}
+.ws-r{margin-left:auto;display:flex;align-items:center;gap:12px;flex:0 0 auto}
+.ws-sub{
+  flex:0 0 32px;display:flex;align-items:center;gap:10px;padding:0 16px;
+  border-bottom:1px solid var(--line);background:#0C1015;
+  font-family:var(--mono);font-size:12px;letter-spacing:.03em;color:var(--tx3);overflow:hidden;
+}
+.ws-sub .mode-name{color:var(--tx2);white-space:nowrap}
+.ws-sub .mode-line{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-sub .r{margin-left:auto;white-space:nowrap;color:#828D9A}
+.mptabs{display:none}
+.ws-body{
+  flex:1;min-height:0;display:grid;--ctxw:304px;
+  grid-template-columns:236px minmax(0,1fr) var(--ctxw);
+}
+.ws-body[data-ctx="closed"]{--ctxw:46px}
+.pane{min-width:0;min-height:0;display:flex;flex-direction:column}
+
+/* history pane */
+.hist{background:var(--panel2);border-right:1px solid var(--line)}
+.pane-head{
+  flex:0 0 38px;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:0 14px;border-bottom:1px solid var(--line);
+  font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--tx3);
+}
+.pane-head b{font-weight:400;color:var(--tx2)}
+.newchat{
+  flex:0 0 auto;display:flex;align-items:center;gap:7px;margin:10px 12px 4px;height:32px;padding:0 10px;
+  border:1px solid var(--line);background:#121820;color:var(--tx2);font-size:12.5px;border-radius:2px;
+}
+.newchat:hover{border-color:var(--green-b);color:#8FE39A}
+.hist-scroll{flex:1;min-height:0;overflow-y:auto;padding:2px 0 16px}
+.hsect{display:flex;align-items:center;justify-content:space-between;padding:13px 14px 4px;font-family:var(--mono);font-size:12px;letter-spacing:.15em;color:#828D9A}
+.hitem{display:block;width:100%;padding:7px 14px 7px 14px;border-left:2px solid transparent}
+.hitem:hover{background:rgba(255,255,255,.03)}
+.hitem .ht{display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.45;color:var(--tx2);min-width:0}
+.hitem .ht span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hitem .hm{display:flex;gap:6px;margin-top:3px;font-family:var(--mono);font-size:12px;color:#828D9A}
+.hitem.on{background:rgba(63,185,80,.06);border-left-color:var(--green)}
+.hitem.on .ht{color:#E6EDF3}
+.hitem.on .hm{color:#6E8A74}
+.hitem .cur{width:4px;height:4px;border-radius:50%;background:var(--green);flex:0 0 auto}
+.hist-foot{flex:0 0 auto;border-top:1px solid var(--line);padding:8px 14px;font-family:var(--mono);font-size:12px;color:#828D9A;display:flex;justify-content:space-between}
+
+/* chat pane */
+.chat{background:var(--panel2);position:relative;background-image:radial-gradient(900px 260px at 50% -8%,rgba(63,185,80,.045),transparent 70%)}
+.chat-status{
+  flex:0 0 32px;display:flex;align-items:center;gap:14px;padding:0 16px;
+  border-bottom:1px solid var(--line);background:#0D1217;
+  font-family:var(--mono);font-size:12px;color:var(--tx3);min-width:0;
+}
+.chat-status .dim{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-status #modeDesc{margin-left:auto;color:#828D9A;text-align:right}
+.thread{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;position:relative}
+.thread-in{max-width:860px;margin:0 auto;padding:18px 26px 30px}
+.conv-head{padding-bottom:14px;border-bottom:1px solid var(--soft)}
+.kick{font-family:var(--mono);font-size:12px;letter-spacing:.17em;color:var(--tx3)}
+.conv-head h1{font-size:19px;line-height:1.4;font-weight:600;margin:6px 0 6px;color:#E9F0F7;letter-spacing:-.005em}
+.conv-meta{display:flex;flex-wrap:wrap;gap:3px 10px;font-family:var(--mono);font-size:12px;color:var(--tx3)}
+.turn{margin-top:18px}
+.turn-lab{display:flex;align-items:center;gap:9px;margin-bottom:7px;font-family:var(--mono);font-size:12px;letter-spacing:.13em;color:#828D9A}
+.turn-lab .who{color:var(--green);letter-spacing:.15em}
+.turn-lab .who.you{color:var(--tx2)}
+.qtext{
+  font-size:17px;line-height:1.55;font-weight:600;color:#E6EDF3;margin:0;
+  padding-left:13px;border-left:2px solid rgba(63,185,80,.5);overflow-wrap:anywhere;
+}
+.conclusion{margin-top:14px;border:1px solid var(--line);background:#131920;border-radius:2px;padding:11px 14px 12px}
+.sec-k{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px;letter-spacing:.15em;color:var(--green);margin-bottom:6px}
+.conclusion p{margin:0;font-size:15.5px;line-height:1.72;color:#CFD9E3;overflow-wrap:anywhere}
+.conclusion .cit{font-family:var(--mono);font-size:12px;color:#7EE787;border:1px solid rgba(63,185,80,.25);padding:0 3px;margin-left:4px;line-height:16px;white-space:nowrap}
+.acts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}
+.act{
+  display:flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 6px;
+  border:1px solid var(--line);background:#12181F;color:var(--tx2);font-size:12px;border-radius:2px;
+  white-space:nowrap;overflow:hidden;
+}
+.act:hover{border-color:rgba(255,255,255,.2);color:var(--tx)}
+.act.on{border-color:var(--green-b);color:#8FE39A;background:rgba(63,185,80,.08)}
+.act .alab{overflow:hidden;text-overflow:ellipsis}
+.steps-head{display:flex;align-items:center;gap:10px;margin:20px 0 2px;font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--tx3)}
+.steps-head .r{margin-left:auto;color:#828D9A;letter-spacing:.04em}
+.steps-note{margin:4px 0 10px;font-size:15px;line-height:1.65;color:var(--tx2)}
+.step{
+  position:relative;border:1px solid var(--line);background:#12171E;border-radius:2px;
+  margin-bottom:10px;overflow:hidden;
+}
+.step::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--green)}
+.step.needs::before{background:var(--amber)}
+.step-head{
+  display:flex;align-items:center;gap:8px;padding:7px 12px 7px 13px;
+  border-bottom:1px solid var(--soft);font-family:var(--mono);font-size:12px;
+  letter-spacing:.05em;color:var(--tx3);min-width:0;
+}
+.step-head .no{color:var(--tx2);letter-spacing:.08em;white-space:nowrap}
+.step-head .cmd-kind{color:#7E8B99;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.step-head .risk{margin-left:auto;display:inline-flex;align-items:center;gap:5px;padding:0 5px;border:1px solid var(--green-b);color:#7EE787;font-size:12px;line-height:17px;white-space:nowrap;border-radius:2px}
+.step-head .risk.a{border-color:var(--amber-b);color:var(--amber)}
+.step-head .risk.r{border-color:var(--red-b);color:var(--red)}
+.step-body{padding:9px 13px 0 13px}
+.step-title{font-size:15.5px;line-height:1.5;font-weight:600;color:#E1E9F1;margin:0 0 8px;overflow-wrap:anywhere}
+.cmd{display:flex;align-items:flex-start;border:1px solid var(--soft);background:#0A0E13;border-radius:2px;overflow:hidden;margin-bottom:8px}
+.cmd .prompt{flex:0 0 auto;padding:8px 0 8px 10px;font-family:var(--mono);font-size:12px;line-height:1.9;color:var(--green);user-select:none}
+.cmd pre{flex:1;min-width:0;margin:0;padding:8px 10px 8px 7px;overflow-x:auto;font-family:var(--mono);font-size:font-size:14px;line-height:1.9;color:#C6D4E2;white-space:pre}
+.cmd-copy{flex:0 0 auto;display:grid;place-items:center;width:30px;color:#828D9A;border-left:1px solid var(--soft)}
+.cmd-copy:hover{color:var(--tx2);background:rgba(255,255,255,.03)}
+.purpose{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;padding:0 0 9px;font-size:15px;line-height:1.65;color:var(--tx2)}
+.purpose .pl{font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:#828D9A;padding-top:3px}
+.judge{
+  display:flex;align-items:center;gap:7px;width:100%;padding:7px 13px;border-top:1px solid var(--soft);
+  font-family:var(--mono);font-size:12px;letter-spacing:.03em;color:var(--tx3);background:transparent;
+}
+.judge:hover{background:rgba(255,255,255,.025);color:var(--tx2)}
+.judge .jchev{transition:transform .15s;color:#828D9A}
+.judge[aria-expanded="true"] .jchev{transform:rotate(90deg)}
+.judge .jcount{margin-left:auto;color:#828D9A;letter-spacing:.04em}
+.branches{border-top:1px dashed var(--line);background:#0A0E13;padding:8px 13px 9px}
+.branches .bh{font-family:var(--mono);font-size:12px;letter-spacing:.08em;color:#828D9A;margin-bottom:3px}
+.brow{display:grid;grid-template-columns:82px 12px minmax(0,1fr);gap:8px;padding:4px 0;font-family:var(--mono);font-size:12px;line-height:1.55}
+.brow .bk{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brow .bk.g{color:var(--green)}
+.brow .bk.a{color:var(--amber)}
+.brow .bk.r{color:var(--red)}
+.brow .ar{color:#7C8794}
+.brow .bt{color:#AEBAC7;min-width:0;overflow-wrap:anywhere}
+.brow .bt em{font-style:normal;color:#7EE787}
+.step-foot{display:flex;align-items:center;gap:8px;padding:0 13px 9px;font-family:var(--mono);font-size:12px;color:#828D9A}
+.step-foot .needs{color:var(--amber)}
+
+/* revised answer */
+.rejudge{margin-top:14px;border:1px solid var(--amber-b);background:rgba(210,153,34,.045);border-radius:2px;padding:11px 14px 12px}
+.rj-head{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px;letter-spacing:.15em;color:var(--amber);margin-bottom:8px}
+.rj-list{list-style:none;margin:0;padding:0}
+.rj-list li{display:grid;grid-template-columns:128px minmax(0,1fr);gap:10px;padding:4px 0;font-size:15px;line-height:1.62;color:var(--tx2)}
+.rj-list b{font-weight:600;color:#E6EDF3;font-size:14.5px}
+.rj-list .m{font-family:var(--mono);font-size:12px;color:var(--amber)}
+.rj-un{margin-top:8px;padding-top:7px;border-top:1px dashed rgba(210,153,34,.25);font-family:var(--mono);font-size:12px;color:#B08A3A}
+.sys-note{
+  margin:14px 0 0;padding:9px 11px;border:1px dashed var(--line);background:#0F141A;
+  font-family:var(--mono);font-size:12px;line-height:1.7;color:var(--tx3);
+}
+
+/* trace */
+.trace{margin-top:16px;border:1px solid var(--line);background:#12171E;border-radius:2px;overflow:hidden}
+.trace-head{display:flex;align-items:center;gap:10px;padding:8px 13px;border-bottom:1px solid var(--soft);font-family:var(--mono);font-size:12px;letter-spacing:.13em;color:var(--tx3)}
+.trace-head .r{margin-left:auto;color:#828D9A;letter-spacing:.02em}
+.trace-head .lg{color:#828D9A;letter-spacing:0}
+.tr{display:grid;grid-template-columns:12px 92px minmax(0,1fr);gap:8px;padding:6px 13px;border-top:1px solid rgba(255,255,255,.035);align-items:start}
+.tr:first-of-type{border-top:0}
+.tr .dp{font-family:var(--mono);font-size:12px;line-height:1.7;text-align:center}
+.tr .dp.g{color:var(--green)}
+.tr .dp.a{color:var(--amber)}
+.tr .dp.d{color:#828D9A}
+.tr .st{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--tx3);line-height:1.7;white-space:nowrap}
+.tr .tx{font-size:14.5px;line-height:1.6;color:#AEBAC7;min-width:0;overflow-wrap:anywhere}
+.tr .tx .mono{font-size:12px;color:#C6D4E2}
+.tr.now .st{color:var(--amber)}
+.tr.now .tx{color:#D8C79E}
+
+/* composer */
+.composer{flex:0 0 auto;border-top:1px solid var(--line);background:var(--panel);padding:9px 16px 10px}
+.quick{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+.quick::-webkit-scrollbar{display:none}
+.qchip{flex:0 0 auto;height:25px;padding:0 9px;border:1px solid var(--line);border-radius:2px;background:#11161D;color:var(--tx2);font-size:12px;white-space:nowrap}
+.qchip:hover{border-color:var(--green-b);color:var(--tx);background:#141B22}
+.inbox{display:flex;align-items:flex-end;gap:4px;border:1px solid var(--line);background:#0B0F14;border-radius:2px;padding:4px 4px 4px 6px}
+.inbox:focus-within{border-color:rgba(63,185,80,.5);box-shadow:0 0 0 1px rgba(63,185,80,.1)}
+.attach{display:flex;align-items:center;gap:1px;padding-bottom:3px}
+.ibtn{width:24px;height:26px;display:grid;place-items:center;color:#828D9A;border-radius:2px}
+.ibtn:hover{color:var(--tx2);background:rgba(255,255,255,.04)}
+.inbox textarea{
+  flex:1;min-width:0;resize:none;border:0;outline:0;background:none;color:var(--tx);
+  font-family:var(--sans);font-size:14.5px;line-height:1.5;height:26px;padding:4px 2px 0;
+}
+.send{
+  flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;
+  background:var(--green);color:#07130A;font-size:12px;font-weight:700;border-radius:2px;
+}
+.send:hover{background:#4AC95C}
+.send svg{stroke-width:1.6}
+.comp-foot{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;margin-top:7px;font-family:var(--mono);font-size:12px;color:#828D9A}
+.comp-foot .chint{display:inline-flex;gap:4px;color:var(--tx3)}
+.comp-foot .chint b{font-weight:400;color:#7E8B99}
+.comp-foot .push{margin-left:auto;color:#828D9A}
+
+/* context pane */
+.ctx{background:var(--panel);border-left:1px solid var(--line)}
+.ctx .pane-head{flex:0 0 38px}
+.icon-btn{width:24px;height:24px;display:grid;place-items:center;color:var(--tx3);border-radius:2px}
+.icon-btn:hover{color:var(--tx);background:rgba(255,255,255,.05)}
+.ctx-main{flex:1;min-height:0;display:flex;flex-direction:column}
+.ctx-scroll{flex:1;min-height:0;overflow-y:auto;padding-bottom:12px}
+.csec{padding:13px 15px;border-bottom:1px solid var(--soft)}
+.csec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--tx3)}
+.csec-h .mini{font-family:var(--mono);font-size:12px;letter-spacing:.02em;color:#7EE787;border-bottom:1px solid rgba(63,185,80,.25);line-height:16px}
+.scope{display:flex;flex-wrap:wrap;gap:5px}
+.schip{height:24px;padding:0 8px;border:1px solid var(--line);background:#12181F;color:var(--tx3);font-size:12px;border-radius:2px}
+.schip.on{border-color:var(--green-b);color:#8FE39A;background:rgba(63,185,80,.07)}
+.slist{margin-top:8px;display:grid;gap:4px}
+.chk{display:flex;align-items:center;gap:7px;width:100%;padding:4px 0;font-size:12px;color:var(--tx3)}
+.chk .bx{width:10px;height:10px;border:1px solid rgba(255,255,255,.22);display:inline-block;flex:0 0 auto;position:relative}
+.chk.on{color:var(--tx2)}
+.chk.on .bx{border-color:var(--green);background:rgba(63,185,80,.15)}
+.chk.on .bx::after{content:"";position:absolute;left:2px;top:1px;width:5px;height:3px;border-left:1px solid var(--green);border-bottom:1px solid var(--green);transform:rotate(-45deg)}
+.chk em{font-style:normal;margin-left:auto;font-family:var(--mono);font-size:12px;color:#828D9A}
+.hint{font-size:12px;line-height:1.65;color:#828D9A;margin:8px 0 0;overflow-wrap:anywhere}
+.doc-card{border:1px solid var(--line);background:#12171E;border-radius:2px;padding:9px 10px;margin-bottom:7px}
+.doc-card:hover{border-color:rgba(255,255,255,.17)}
+.doc-card.flash{border-color:var(--green);box-shadow:0 0 0 1px rgba(63,185,80,.2)}
+.dc-t{display:flex;gap:6px;align-items:baseline;font-size:12.5px;line-height:1.45;color:#DCE4EC;font-weight:600}
+.dc-t .n{font-family:var(--mono);font-size:12px;color:var(--green);font-weight:400;flex:0 0 auto}
+.dc-m{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;margin-top:3px;font-family:var(--mono);font-size:12px;color:#828D9A}
+.dc-match{margin-top:7px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.07);font-family:var(--mono);font-size:12px;line-height:1.55;color:#7EE787;overflow-wrap:anywhere}
+.dc-match b{color:#828D9A;font-weight:400}
+.dc-why{margin:5px 0 0;font-size:12px;line-height:1.6;color:var(--tx2)}
+.dc-more{margin-top:6px;font-family:var(--mono);font-size:12px;color:#828D9A}
+.kv{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px;padding:4px 0;font-family:var(--mono);font-size:12px;line-height:1.5}
+.kv span{color:#828D9A}
+.kv b{font-weight:400;color:var(--tx2);min-width:0;overflow-wrap:anywhere;text-wrap:balance}
+.qual{border:1px solid var(--amber-b);background:rgba(210,153,34,.055);border-radius:2px;padding:9px 10px;margin-top:2px}
+.qual .qh{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--amber);margin-bottom:5px}
+.qual .qt{font-size:12px;font-weight:600;line-height:1.55;color:#E4D3A8}
+.qual p{margin:4px 0 7px;font-size:12px;line-height:1.65;color:#B9A572}
+.qual .qbtn{font-family:var(--mono);font-size:12px;color:var(--amber);border-bottom:1px solid rgba(210,153,34,.3);padding-bottom:1px}
+.ctx-rail{display:none}
+.ws-body[data-ctx="closed"] .ctx-main{display:none}
+.ws-body[data-ctx="closed"] .ctx-rail{
+  display:flex;flex-direction:column;align-items:center;gap:12px;padding:10px 0;height:100%;
+}
+.ctx-rail .v{writing-mode:vertical-rl;font-family:var(--mono);font-size:12px;letter-spacing:.18em;color:var(--tx3)}
+.ctx-rail .cnt{font-family:var(--mono);font-size:12px;color:var(--green)}
+
+/* replay */
+.replay{position:absolute;inset:0;z-index:20;background:rgba(10,13,17,.86);backdrop-filter:blur(3px);display:grid;place-items:center;padding:20px}
+.replay-card{width:100%;max-width:380px;border:1px solid var(--line);background:var(--panel);padding:18px;border-radius:2px;box-shadow:0 18px 60px rgba(0,0,0,.45)}
+.replay-k{font-family:var(--mono);font-size:12px;letter-spacing:.16em;color:var(--tx3)}
+.replay-card h3{font-size:17px;line-height:1.45;font-weight:600;margin:7px 0 5px;color:#E6EDF3}
+.replay-card .rm{font-family:var(--mono);font-size:12px;color:var(--tx3)}
+.replay-card p{font-size:14px;line-height:1.7;color:var(--tx2);margin:10px 0 12px}
+.replay-card .btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--green-b);color:#8FE39A;font-size:12px;background:rgba(63,185,80,.07);border-radius:2px}
+.replay-card .btn:hover{background:rgba(63,185,80,.13)}
+
+/* toast */
+.toast{
+  position:fixed;left:50%;bottom:24px;transform:translate(-50%,10px);z-index:60;
+  max-width:min(92vw,560px);padding:8px 12px;border:1px solid var(--line);
+  background:#1B232C;color:var(--tx2);font-family:var(--mono);font-size:12px;line-height:1.6;
+  opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;border-radius:2px;
+  box-shadow:0 10px 40px rgba(0,0,0,.35);
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* ── responsive ─────────────────────────────────────────── */
+@media (max-width:1240px){
+  .read{grid-template-columns:212px minmax(0,1fr) 316px}
+  .doc-inner{padding-right:34px}
+  .modes .mode{padding:0 9px}
+}
+@media (max-width:1100px){
+  .read{grid-template-columns:200px minmax(0,1fr) 300px}
+  .doc-inner{padding:28px 26px 90px 20px}
+  .forms>div{grid-template-columns:150px minmax(0,1fr)}
+  .ws-body{grid-template-columns:212px minmax(0,1fr) var(--ctxw);--ctxw:286px}
+  .brand em{display:none}
+  .search{flex-basis:190px}
+}
+@media (max-width:960px){
+  .app{height:auto;min-height:100dvh;overflow:visible}
+  .bar{flex:0 0 50px;padding:0 12px;gap:10px}
+  .search,.bar-sep,.clock,.bar-r .live,.brand em,.quota{display:none}
+  .bar-r{gap:8px}
+  .read{display:block;overflow:visible}
+  .notes{border-right:0;border-bottom:1px solid var(--line);background:var(--panel2)}
+  .notes-top,.notes-foot,.nsearch{display:none}
+  .nlist{display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;padding:8px 10px;scrollbar-width:none}
+  .nlist::-webkit-scrollbar{display:none}
+  .nsect{display:none}
+  .note{
+    flex:0 0 auto;max-width:74vw;display:flex;align-items:center;padding:7px 10px;
+    border:1px solid var(--line);border-left:1px solid var(--line);border-bottom:2px solid transparent;
+    border-radius:2px;white-space:nowrap;font-size:12px;
+  }
+  .note .idx{display:none}
+  .note .nt{display:block;overflow:hidden;text-overflow:ellipsis}
+  .note.on{border-color:var(--green-b);border-bottom-color:var(--green);background:rgba(63,185,80,.08)}
+  .doc-col{overflow:visible}
+  .doc-inner{max-width:none;padding:20px 18px 30px}
+  .doc-h1{font-size:22px}
+  .doc .blk{padding-left:26px}
+  .doc p{font-size:15px}
+  .gap{padding-left:26px}
+  .forms>div{grid-template-columns:1fr;gap:3px;padding:10px 0}
+  .light{border-left:0;border-top:1px solid var(--line)}
+  .light-body{padding:14px 16px 12px;overflow:visible}
+  .light-top{height:40px}
+  .expand{height:48px}
+  .ws-top{flex-wrap:wrap;flex:0 0 auto;padding:7px 10px;gap:8px}
+  .ws-brand{display:none}
+  .ws-back{order:1}
+  .ws-r{order:2;margin-left:auto;gap:8px}
+  .modes{order:3;width:100%;padding-bottom:1px}
+  .ws-sub{flex:0 0 auto;padding:5px 12px;height:auto;line-height:1.5;flex-wrap:wrap;gap:2px 10px}
+  .ws-sub .r{display:none}
+  .ws-sub .mode-line{white-space:normal;overflow:visible}
+  .mptabs{display:flex;flex:0 0 auto;border-bottom:1px solid var(--line);background:var(--panel2)}
+  .mp{flex:1;height:34px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--tx3);border-bottom:2px solid transparent}
+  .mp b{font-family:var(--mono);font-size:12px;font-weight:400;color:#828D9A;border:1px solid var(--line);padding:0 3px;line-height:16px}
+  .mp.on{color:#E6EDF3;border-bottom-color:var(--green);background:rgba(63,185,80,.05)}
+  .ws{height:100dvh}
+  .ws-body{display:flex;flex-direction:column;--ctxw:auto}
+  .ws-body[data-ctx="closed"]{--ctxw:auto}
+  .pane{display:none;flex:1;min-height:0}
+  .pane.on{display:flex}
+  .hist{border-right:0}
+  .ctx{border-left:0}
+  .ctx .pane-head{display:none}
+  .ctx-main{display:flex!important}
+  .ctx-rail{display:none!important}
+  .thread-in{padding:14px 14px 26px}
+  .conv-head h1{font-size:17px}
+  .conv-meta{font-size:12px}
+  .qtext{font-size:15.5px}
+  .conclusion p{font-size:15px}
+  .acts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .act{font-size:12px}
+  .step-head{flex-wrap:wrap;gap:4px 8px;font-size:12px}
+  .step-head .risk{margin-left:0}
+  .step-head .cmd-kind{max-width:100%}
+  .cmd pre{font-size:font-size:14px}
+  .brow{grid-template-columns:70px 10px minmax(0,1fr);font-size:12px}
+  .rj-list li{grid-template-columns:1fr;gap:1px}
+  .tr{grid-template-columns:11px 76px minmax(0,1fr)}
+  .composer{padding:8px 10px 9px}
+  .comp-foot .push{margin-left:0}
+  .toast{bottom:14px}
+}
+@media (max-width:420px){
+  .doc-inner{padding:16px 14px 24px}
+  .doc-h1{font-size:20px}
+  .step-body{padding:8px 10px 0}
+  .purpose{grid-template-columns:1fr;gap:2px}
+  .purpose .pl{padding-top:0}
+  .rj-list li{font-size:14px}
+  .comp-foot{gap:2px 8px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app" data-view="read">
+
+  <!-- ══ top bar ══════════════════════════════════════════ -->
+  <header class="bar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 18 18"><path d="M3 4l5 5-5 5"/><path d="M10.5 14H15"/></svg>
+      </span>
+      <b>ops-kb</b>
+      <em>NIGHT CONSOLE</em>
+    </div>
+    <span class="bar-sep" aria-hidden="true"></span>
+    <label class="search">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.3"/><path d="M10.4 10.4L14 14"/></svg>
+      <input id="noteSearch" type="text" placeholder="搜索 17 篇笔记 · ⌘K" aria-label="搜索笔记">
+    </label>
+    <div class="bar-r">
+      <span class="clock">21:31</span>
+      <span class="live"><i class="led"></i>索引就绪 · 17 篇</span>
+      <span class="quota">今日 <b>4</b>/200</span>
+      <button class="hot" id="hotWs" type="button" title="展开 AI 工作台">
+        <kbd>⌘J</kbd><span>工作台</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ══ A · reading ══════════════════════════════════════ -->
+  <div class="read" id="readView">
+    <aside class="notes" aria-label="笔记列表">
+      <div class="notes-top"><span class="mono">NOTES</span><b>17</b></div>
+      <label class="nsearch">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.3"/><path d="M10.4 10.4L14 14"/></svg>
+        <input type="text" id="noteSearch2" placeholder="筛选标题" aria-label="筛选标题">
+      </label>
+      <div class="nlist" id="nlist">
+        <div class="nsect"><span>最近编辑</span><span>17</span></div>
+        <button class="note" type="button" data-title="JAVA 项目从单体，前后端分离到微服务演进综合案例"><span class="idx">01</span><span class="nt">JAVA 项目从单体，前后端分离到微服务演进综合案例</span></button>
+        <button class="note" type="button" data-title="关于本文档"><span class="idx">02</span><span class="nt">关于本文档</span></button>
+        <button class="note on" type="button" data-title="Jenkins 单机版部署操作文档"><span class="idx">03</span><span class="nt">Jenkins 单机版部署操作文档</span></button>
+        <button class="note" type="button" data-title="GitLab 单机版部署操作文档"><span class="idx">04</span><span class="nt">GitLab 单机版部署操作文档</span></button>
+        <button class="note" type="button" data-title="SaaS 标准环境搭建指南"><span class="idx">05</span><span class="nt">SaaS 标准环境搭建指南</span></button>
+        <button class="note" type="button" data-title="部署 Kubernetes 1.35 版本"><span class="idx">06</span><span class="nt">部署 Kubernetes 1.35 版本</span></button>
+        <button class="note" type="button" data-title="Linux 网络排障三件套"><span class="idx">07</span><span class="nt">Linux 网络排障三件套</span></button>
+        <button class="note" type="button" data-title="阿里云产品"><span class="idx">08</span><span class="nt">阿里云产品</span></button>
+        <button class="note" type="button" data-title="LLM"><span class="idx">09</span><span class="nt">LLM</span></button>
+        <button class="note" type="button" data-title="HAProxy 与 Nginx 负载均衡选型对比"><span class="idx">10</span><span class="nt">HAProxy 与 Nginx 负载均衡选型对比</span></button>
+        <button class="note" type="button" data-title="OceanBase"><span class="idx">11</span><span class="nt">OceanBase</span></button>
+        <button class="note" type="button" data-title="Linux 生产环境内核参数调优实战指南"><span class="idx">12</span><span class="nt">Linux 生产环境内核参数调优实战指南</span></button>
+        <button class="note" type="button" data-title="Kubernetes 集群日常巡检与健康检查实践"><span class="idx">13</span><span class="nt">Kubernetes 集群日常巡检与健康检查实践</span></button>
+      </div>
+      <div class="notes-foot"><span>本地 · 磁盘</span><span>17 / 17</span></div>
+    </aside>
+
+    <main class="doc-col" id="docCol">
+      <div class="loc" id="loc" hidden><span class="ltag">定位</span><span id="locText">证据 #1 · 段 12</span></div>
+      <div class="doc-inner">
+        <div class="crumb">笔记<span class="sl">/</span>部署<span class="sl">/</span>jenkins-standalone</div>
+        <h1 class="doc-h1">Jenkins 单机版部署操作文档</h1>
+        <div class="doc-meta"><span>1.5 万字</span><span class="sp">·</span><span>2026-12-05 17:34</span><span class="sp">·</span><span>systemd · LTS</span><span class="sp">·</span><span>17 段</span></div>
+        <div class="doc-tools">
+          <button class="ask-btn" id="askBtn" type="button">针对本页提问<span class="ar">→</span></button>
+          <span class="tdot">·</span>
+          <button class="ghost" type="button" data-ghost="复制为 Markdown">复制为 Markdown</button>
+          <span class="tdot">·</span>
+          <button class="ghost" type="button" data-ghost="版本历史 · 每次保存自动留存">版本历史</button>
+        </div>
+
+        <article class="doc" id="article">
+          <section class="blk" id="p01">
+            <span class="mk">01</span>
+            <p>文档说明：本文面向在一台 Linux 服务器上部署 Jenkins 的运维人员，采用 Jenkins 官方 Linux 软件源安装方式（LTS 稳定线），由系统包管理器完成安装、升级和 systemd 服务托管。</p>
+          </section>
+
+          <section class="blk" id="p02">
+            <span class="mk">02</span>
+            <h2>部署形态</h2>
+            <p>Jenkins 的部署形态分为两种：</p>
+            <dl class="forms">
+              <div>
+                <dt>安装包方式（本文采用）</dt>
+                <dd>通过 apt/dnf 安装 jenkins 包，自动创建 jenkins 用户、注册 systemd 服务、设置 JENKINS_HOME，升级由包管理器完成，适合生产环境。</dd>
+              </div>
+              <div>
+                <dt>WAR 包方式</dt>
+                <dd>直接运行 jenkins.war，灵活但需要自行编写服务脚本，适合临时验证。</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="blk" id="p03">
+            <span class="mk">03</span>
+            <h2>版本与 Java</h2>
+            <p>文档不锁定具体 Jenkins 版本号，安装时默认获取 -stable 源中的最新 LTS 版本。Jenkins 对 Java 版本有强依赖，官方当前要求 Java 21 或更高版本，部署前务必先确认 Java 环境。</p>
+          </section>
+
+          <div class="gap"><span>其余章节略</span></div>
+
+          <section class="blk" id="p12">
+            <span class="mk">12</span>
+            <h2>常用命令<span class="h2m">§12 · 1,142 字</span></h2>
+            <div class="tw">
+              <table class="cmds">
+                <thead><tr><th scope="col">目的</th><th scope="col">命令</th></tr></thead>
+                <tbody>
+                  <tr><td>查看服务状态</td><td><code>sudo systemctl status jenkins</code></td></tr>
+                  <tr><td>实时日志</td><td><code>sudo journalctl -u jenkins -f</code></td></tr>
+                  <tr><td>初始管理员密码</td><td><code>sudo cat /var/lib/jenkins/secrets/initialAdminPassword</code></td></tr>
+                  <tr><td>数据目录</td><td><code>/var/lib/jenkins</code></td></tr>
+                  <tr><td>查看端口占用</td><td><code>sudo ss -ltnp | grep 8080</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="blk" id="p14">
+            <span class="mk">14</span>
+            <h2>升级与备份</h2>
+            <p>手工备份需要先停止服务，再打包数据目录；升级主程序使用包管理器命令，不手工替换 war 包。手册不锁定具体版本号，升级到哪个 LTS 由 -stable 源决定。</p>
+          </section>
+        </article>
+      </div>
+    </main>
+
+    <aside class="light" aria-label="AI 轻面板">
+      <div class="light-top">
+        <span class="mono">AI · LIGHT PANEL</span>
+        <span class="live"><i class="led"></i>已连接</span>
+      </div>
+      <div class="light-body">
+        <div class="lq">
+          <span class="tag">问</span>
+          <h2>Jenkins 部署过程中应该注意哪些问题</h2>
+        </div>
+        <div class="lans">
+          <p>装完之后先确认三处：<code>sudo systemctl status jenkins</code> 看服务是否 active，<code>journalctl -u jenkins -f</code> 跟日志，初始管理员密码只在 <code>/var/lib/jenkins/secrets/initialAdminPassword</code> 出现一次。起不来时先看日志里的第一个报错，不要急着重装。<span class="cite">§12</span></p>
+          <p>端口与升级各留一条退路：先用 <code>sudo ss -ltnp | grep 8080</code> 看端口有没有被占用；后续升级用包管理器命令，不要手工替换 war 包。<span class="cite">§12</span></p>
+        </div>
+        <div class="lev-head"><span>证据</span><span>2 段 · 2 篇</span></div>
+        <button class="lev-row" id="jump12" type="button">
+          <span class="n">01</span>
+          <span class="t">《Jenkins 单机版部署操作文档》</span>
+          <span class="m"><span>段 12 · 1,142 字</span><span class="j">跳回 §12 →</span></span>
+        </button>
+        <button class="lev-row" id="llmEv" type="button">
+          <span class="n">02</span>
+          <span class="t">《LLM》</span>
+          <span class="m"><span>段 03 · 1,059 字</span><span class="j">在工作台查看 →</span></span>
+        </button>
+        <div class="lfoot">发送 2,458 字给外部模型 · 脱敏 9 处 · 今日 4/200<br>只检索你有权访问的笔记 · 结论附段落号</div>
+        <div class="lnext">
+          <div class="lnext-h">继续追问</div>
+          <div class="lchips">
+            <button class="lchip" type="button" data-q="8080 被占用怎么查">8080 被占怎么办</button>
+            <button class="lchip" type="button" data-q="升级会覆盖现有配置吗">升级会覆盖配置吗</button>
+            <button class="lchip" type="button" data-q="备份为什么要先停服">备份为何先停服</button>
+          </div>
+        </div>
+      </div>
+      <button class="expand" id="expandWs" type="button">
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3H3v3M10 13h3v-3M13 3L9.5 6.5M3 13l3.5-3.5"/></svg>
+        展开为工作台 <kbd>⌘J</kbd>
+      </button>
+    </aside>
+  </div>
+
+  <!-- ══ B · workspace ════════════════════════════════════ -->
+  <section class="ws" id="wsView" hidden aria-label="AI 工作台">
+    <header class="ws-top">
+      <span class="ws-brand" aria-hidden="true">
+        <svg viewBox="0 0 18 18"><path d="M3 4l5 5-5 5"/><path d="M10.5 14H15"/></svg><b>ops-kb</b>
+      </span>
+      <button class="ws-back" id="backRead" type="button">
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+        <span>回到阅读</span><kbd>Esc</kbd>
+      </button>
+      <div class="modes" role="tablist" aria-label="模式">
+        <button class="mode" type="button" role="tab" data-mode="qa" aria-selected="false"><i>01</i>知识问答</button>
+        <button class="mode on" type="button" role="tab" data-mode="diag" aria-selected="true"><i>02</i>故障诊断</button>
+        <button class="mode" type="button" role="tab" data-mode="cmd" aria-selected="false"><i>03</i>命令助手</button>
+        <button class="mode" type="button" role="tab" data-mode="plan" aria-selected="false"><i>04</i>方案生成</button>
+      </div>
+      <div class="ws-r">
+        <span class="quota">今日 <b>4</b>/200</span>
+        <button class="hot" id="wsHot" type="button" title="收起工作台 · ⌘J">
+          <kbd>⌘J</kbd><span>收起</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="ws-sub">
+      <span class="mode-name" id="modeName">MODE 02 · 故障诊断</span>
+      <span class="mode-line" id="modeLine">现象 → 命令 → 输出 → 排除；只读优先，写操作需审批</span>
+      <span class="r">仅分析建议 · 不持有生产操作权限</span>
+    </div>
+
+    <div class="mptabs" role="tablist" aria-label="面板">
+      <button class="mp" type="button" data-pane="hist">历史 <b>7</b></button>
+      <button class="mp on" type="button" data-pane="chat">对话</button>
+      <button class="mp" type="button" data-pane="ctx">上下文 <b>2</b></button>
+    </div>
+
+    <div class="ws-body" id="wsBody" data-ctx="open">
+
+      <!-- history -->
+      <aside class="pane hist" data-pane="hist" aria-label="对话历史">
+        <div class="pane-head"><span>对话历史</span><b>7</b></div>
+        <button class="newchat" id="newChat" type="button">
+          <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+          新建对话
+        </button>
+        <div class="hist-scroll">
+          <div class="hsect"><span>今天</span><span>3</span></div>
+          <button class="hitem on" type="button" data-current="1" data-title="Jenkins 部署 · 资源争用诊断" data-meta="14:22 · 6 轮">
+            <span class="ht"><i class="cur"></i><span>Jenkins 部署 · 资源争用诊断</span></span>
+            <span class="hm">14:22 · 6 轮 · 只读</span>
+          </button>
+          <button class="hitem" type="button" data-title="Nginx 502 · 上游超时" data-meta="11:08 · 4 轮">
+            <span class="ht"><span>Nginx 502 · 上游超时</span></span>
+            <span class="hm">11:08 · 4 轮</span>
+          </button>
+          <button class="hitem" type="button" data-title="磁盘 inode 耗尽排查" data-meta="09:41 · 3 轮">
+            <span class="ht"><span>磁盘 inode 耗尽排查</span></span>
+            <span class="hm">09:41 · 3 轮</span>
+          </button>
+          <div class="hsect"><span>最近 7 天</span><span>4</span></div>
+          <button class="hitem" type="button" data-title="K8s 节点 NotReady 复盘" data-meta="12-04 · 8 轮">
+            <span class="ht"><span>K8s 节点 NotReady 复盘</span></span>
+            <span class="hm">12-04 · 8 轮</span>
+          </button>
+          <button class="hitem" type="button" data-title="HAProxy 与 Nginx 选型" data-meta="12-03 · 5 轮">
+            <span class="ht"><span>HAProxy 与 Nginx 选型</span></span>
+            <span class="hm">12-03 · 5 轮</span>
+          </button>
+          <button class="hitem" type="button" data-title="OceanBase 备份窗口" data-meta="12-01 · 3 轮">
+            <span class="ht"><span>OceanBase 备份窗口</span></span>
+            <span class="hm">12-01 · 3 轮</span>
+          </button>
+          <button class="hitem" type="button" data-title="内核参数调优 · somaxconn" data-meta="11-30 · 2 轮">
+            <span class="ht"><span>内核参数调优 · somaxconn</span></span>
+            <span class="hm">11-30 · 2 轮</span>
+          </button>
+        </div>
+        <div class="hist-foot"><span>本地留存</span><span>只读回放</span></div>
+      </aside>
+
+      <!-- chat -->
+      <section class="pane chat on" data-pane="chat" aria-label="对话与诊断">
+        <div class="chat-status">
+          <span class="live"><i class="led"></i>知识库已连接 · 17 篇 · 索引就绪</span>
+          <span class="dim" id="modeDesc">MODE 02 · 故障诊断</span>
+        </div>
+
+        <div class="thread" id="thread">
+          <div class="thread-in" id="threadIn">
+            <div class="conv-head">
+              <div class="kick">CONVERSATION · 02 · 只读诊断</div>
+              <h1>Jenkins 部署 · 资源争用诊断</h1>
+              <div class="conv-meta"><span>2026-12-05 14:22</span><span>·</span><span>6 轮</span><span>·</span><span>发送 2,458 字给外部模型</span><span>·</span><span>脱敏 9 处</span><span>·</span><span>今日 4/200</span></div>
+            </div>
+
+            <div class="turn turn-user">
+              <div class="turn-lab"><span class="who you">YOU</span><span>14:22</span><span>·</span><span>针对《Jenkins 单机版部署操作文档》</span></div>
+              <p class="qtext">Jenkins部署过程中应该注意哪些问题</p>
+            </div>
+
+            <div class="turn turn-ai">
+              <div class="turn-lab"><span class="who">OPS-KB</span><span>14:22</span><span>·</span><span>据 2 段 · 只读</span></div>
+
+              <div class="conclusion">
+                <div class="sec-k"><i class="led"></i>结论 / CONCLUSION</div>
+                <p>Jenkins 单机版部署由系统包管理器完成安装、升级与 systemd 托管，安装这一步几乎没有变量；容易出错的是装完之后——服务是否真的起来了、凭据与数据放在哪里、端口和升级有没有留出余地。开始之前，先确认 Java 21 或更高版本，这是官方当前的硬要求。<span class="cit">§03</span></p>
+              </div>
+
+              <div class="acts" role="group" aria-label="回答操作">
+                <button class="act" type="button" data-act="note" aria-pressed="false">
+                  <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h6l2 2V13H4z"/><path d="M6 7h4M6 9.5h4"/></svg>
+                  <span class="alab">存为笔记</span>
+                </button>
+                <button class="act" type="button" data-act="runbook">
+                  <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10M3 8h10M3 12.5h6"/></svg>
+                  <span class="alab">生成 Runbook</span>
+                </button>
+                <button class="act" type="button" data-act="case">
+                  <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5.5h11v8h-11z"/><path d="M6 5.5V4h4v1.5"/></svg>
+                  <span class="alab">生成故障案例</span>
+                </button>
+                <button class="act" type="button" data-act="link">
+                  <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 014 9l1-1"/></svg>
+                  <span class="alab">关联知识</span>
+                </button>
+              </div>
+
+              <div class="steps-head">
+                <span>诊断路径 / DIAGNOSTIC PATH</span>
+                <span class="r">STEP 01–03 · 全部只读</span>
+              </div>
+              <p class="steps-note">先确认服务，再看负载构成，最后查端口与数据目录——三步都不改系统状态，任何一步拿到输出都可以停下来改判。</p>
+
+              <!-- STEP 01 -->
+              <div class="step" id="step1">
+                <div class="step-head">
+                  <span class="no">STEP 01</span>
+                  <span class="cmd-kind">Bash · 只读命令</span>
+                  <span class="risk"><i class="led"></i>低风险</span>
+                </div>
+                <div class="step-body">
+                  <h3 class="step-title">确认服务与日志里的第一个报错</h3>
+                  <div class="cmd">
+                    <span class="prompt">$</span>
+                    <pre>sudo systemctl status jenkins
+sudo journalctl -u jenkins -n 80 --no-pager</pre>
+                    <button class="cmd-copy" type="button" data-copy aria-label="复制命令">
+                      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5V3.5h-8v8h2"/></svg>
+                    </button>
+                  </div>
+                  <div class="purpose"><span class="pl">目的</span><span>先确认进程是 active、activating 还是 failed；起不来时只看日志里的第一个报错，不要急着重装。</span></div>
+                </div>
+                <button class="judge" type="button" aria-expanded="false">
+                  <svg class="ic jchev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+                  <span class="jlabel">结果判断</span>
+                  <span class="jcount">3 分支 · 服务状态</span>
+                </button>
+                <div class="branches" hidden>
+                  <div class="bh"># 读到输出后，按下面对号入座</div>
+                  <div class="brow"><span class="bk g">active</span><span class="ar">→</span><span class="bt">服务已起来，继续 <em>STEP 02</em> 看负载构成。</span></div>
+                  <div class="brow"><span class="bk a">activating</span><span class="ar">→</span><span class="bt">等 30 秒再查；超过 2 分钟仍 activating，按 failed 处理。</span></div>
+                  <div class="brow"><span class="bk r">failed</span><span class="ar">→</span><span class="bt">把首个 ERROR 栈贴进来；先别重装，配置和任务都在 /var/lib/jenkins。</span></div>
+                </div>
+              </div>
+
+              <!-- STEP 02 -->
+              <div class="step" id="step2">
+                <div class="step-head">
+                  <span class="no">STEP 02</span>
+                  <span class="cmd-kind">Bash · 只读命令</span>
+                  <span class="risk"><i class="led"></i>低风险</span>
+                </div>
+                <div class="step-body">
+                  <h3 class="step-title">看负载构成，而不只看 load average</h3>
+                  <div class="cmd">
+                    <span class="prompt">$</span>
+                    <pre>uptime
+vmstat 1 5        # 关注 r / b / wa / id 四列</pre>
+                    <button class="cmd-copy" type="button" data-copy aria-label="复制命令">
+                      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5V3.5h-8v8h2"/></svg>
+                    </button>
+                  </div>
+                  <div class="purpose"><span class="pl">目的</span><span>同样是 load 高，r 高是 CPU 排队，b 高是阻塞，wa 高是等 I/O；三种原因的处理方式完全不同。</span></div>
+                </div>
+                <button class="judge" type="button" aria-expanded="false">
+                  <svg class="ic jchev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+                  <span class="jlabel">结果判断</span>
+                  <span class="jcount">4 分支 · r / b / wa / id</span>
+                </button>
+                <div class="branches" hidden>
+                  <div class="bh"># vmstat 第一行之后取 5 次平均</div>
+                  <div class="brow"><span class="bk a">r 持续高</span><span class="ar">→</span><span class="bt">CPU 运行队列积压。用 <em>top -H</em> 找占用线程，再决定限流还是扩容。</span></div>
+                  <div class="brow"><span class="bk a">b 持续高</span><span class="ar">→</span><span class="bt">阻塞任务多，多为 I/O 或锁等待。转查 D 状态进程与块设备延迟。</span></div>
+                  <div class="brow"><span class="bk a">wa 高</span><span class="ar">→</span><span class="bt">I/O 等待。看 <em>iostat -xz 1 3</em>，并确认备份 / 打包任务是否在跑。</span></div>
+                  <div class="brow"><span class="bk g">id 高</span><span class="ar">→</span><span class="bt">CPU 不是瓶颈。把方向转到磁盘、内存与外部依赖。</span></div>
+                </div>
+              </div>
+
+              <!-- STEP 03 -->
+              <div class="step" id="step3">
+                <div class="step-head">
+                  <span class="no">STEP 03</span>
+                  <span class="cmd-kind">Bash · 只读命令</span>
+                  <span class="risk"><i class="led"></i>低风险</span>
+                </div>
+                <div class="step-body">
+                  <h3 class="step-title">端口、监听地址与数据目录</h3>
+                  <div class="cmd">
+                    <span class="prompt">$</span>
+                    <pre>sudo ss -ltnp | grep 8080
+ls -ld /var/lib/jenkins</pre>
+                    <button class="cmd-copy" type="button" data-copy aria-label="复制命令">
+                      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5V3.5h-8v8h2"/></svg>
+                    </button>
+                  </div>
+                  <div class="purpose"><span class="pl">目的</span><span>默认 8080；确认端口有没有被别的进程占用、是否只监听了 127.0.0.1。</span></div>
+                </div>
+                <button class="judge" type="button" aria-expanded="false">
+                  <svg class="ic jchev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+                  <span class="jlabel">结果判断</span>
+                  <span class="jcount">3 分支 · 端口</span>
+                </button>
+                <div class="branches" hidden>
+                  <div class="bh"># ss 输出里看 LISTEN 的地址与进程</div>
+                  <div class="brow"><span class="bk r">8080 被占用</span><span class="ar">→</span><span class="bt">先确认占用者；停止生产进程属于变更，<em>需审批</em>。</span></div>
+                  <div class="brow"><span class="bk a">只监听 127.0.0.1</span><span class="ar">→</span><span class="bt">外部访问不到。核对 JENKINS_LISTEN_ADDRESS 与防火墙。</span></div>
+                  <div class="brow"><span class="bk g">正常监听</span><span class="ar">→</span><span class="bt">进入凭据与备份检查，见 §12 / §14。</span></div>
+                </div>
+              </div>
+
+              <p class="steps-note" style="margin-top:12px;color:#7E8B99">先跑 STEP 01–03，把 <span class="mono">uptime</span> 与 <span class="mono">vmstat</span> 的输出贴回来，我再改判。</p>
+            </div>
+
+            <div class="turn turn-user">
+              <div class="turn-lab"><span class="who you">YOU</span><span>14:31</span><span>·</span><span>贴回命令输出</span></div>
+              <p class="qtext" style="font-size:15px;font-weight:500">r = 2 / b = 18 / wa = 35% / CPU idle = 55%</p>
+            </div>
+
+            <div class="turn turn-ai">
+              <div class="turn-lab"><span class="who">OPS-KB</span><span>14:31</span><span>·</span><span>据上一轮输出改判</span></div>
+
+              <div class="rejudge">
+                <div class="rj-head"><i class="led a"></i>改判 / REVISED</div>
+                <ul class="rj-list">
+                  <li><b>运行队列不高</b><span><span class="m">r = 2</span>，CPU 不是瓶颈（idle 55%）；上一轮的「CPU 排队」假设排除。</span></li>
+                  <li><b>阻塞明显</b><span><span class="m">b = 18</span> 远高于 r，任务卡在 I/O 或锁上，而不是算不过来。</span></li>
+                  <li><b>wa 35% 偏高</b><span>与 b 同向，指向块设备或远端存储。</span></li>
+                  <li><b>下一步只查两件事</b><span>D 状态进程、块设备延迟；同时确认是否有备份 / 打包在跑。</span></li>
+                </ul>
+                <div class="rj-un">未确认：磁盘饱和 / 远端存储延迟 · 需下一轮输出</div>
+              </div>
+
+              <!-- NEXT -->
+              <div class="step needs" id="step4" style="margin-top:12px">
+                <div class="step-head">
+                  <span class="no">NEXT</span>
+                  <span class="cmd-kind">Bash · 只读命令</span>
+                  <span class="risk"><i class="led"></i>低风险</span>
+                </div>
+                <div class="step-body">
+                  <h3 class="step-title">查 D 状态进程与块设备延迟</h3>
+                  <div class="cmd">
+                    <span class="prompt">$</span>
+                    <pre>ps -eo stat,pid,comm,wchan:28 | awk '$1 ~ /^D/'
+iostat -xz 1 3</pre>
+                    <button class="cmd-copy" type="button" data-copy aria-label="复制命令">
+                      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1"/><path d="M10.5 5.5V3.5h-8v8h2"/></svg>
+                    </button>
+                  </div>
+                  <div class="purpose"><span class="pl">目的</span><span>两条都只读；先看谁在 D 状态、盘等多久，再判断是不是备份任务把 I/O 吃满。</span></div>
+                </div>
+                <button class="judge" type="button" aria-expanded="false">
+                  <svg class="ic jchev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+                  <span class="jlabel">结果判断</span>
+                  <span class="jcount">3 分支 · 存储</span>
+                </button>
+                <div class="branches" hidden>
+                  <div class="bh"># 先看是否有持续 D，再看 await / %util</div>
+                  <div class="brow"><span class="bk a">D 状态进程多</span><span class="ar">→</span><span class="bt">结合 wchan 锁定具体块设备或远端挂载点。</span></div>
+                  <div class="brow"><span class="bk a">await &gt; 50ms</span><span class="ar">→</span><span class="bt">块设备饱和；先停备份 / 打包任务，再谈扩容。</span></div>
+                  <div class="brow"><span class="bk g">两者都正常</span><span class="ar">→</span><span class="bt">回到应用侧，查线程池与数据库连接等待。</span></div>
+                </div>
+              </div>
+
+              <div class="trace" aria-label="诊断时间线">
+                <div class="trace-head"><span>DIAGNOSTIC CONTEXT</span><span class="r">6 段 · 自动维护</span><span class="lg">● 已确认　○ 待确认</span></div>
+                <div class="tr"><span class="dp a">●</span><span class="st">01 现象</span><span class="tx">load 升高、构建排队；<span class="mono">systemctl</span> 显示服务本身 active。</span></div>
+                <div class="tr"><span class="dp g">●</span><span class="st">02 已执行</span><span class="tx"><span class="mono">systemctl status</span> / <span class="mono">journalctl -n 80</span>；首个报错不是启动失败。</span></div>
+                <div class="tr"><span class="dp g">●</span><span class="st">03 用户输出</span><span class="tx"><span class="mono">r = 2 · b = 18 · wa = 35% · idle = 55%</span></span></div>
+                <div class="tr"><span class="dp g">●</span><span class="st">04 已排除</span><span class="tx">CPU 饱和（r=2 / idle 55%）；服务未启动（active）。</span></div>
+                <div class="tr"><span class="dp a">○</span><span class="st">05 未确认</span><span class="tx">块设备延迟；D 状态进程；备份任务是否在跑。</span></div>
+                <div class="tr now"><span class="dp a">●</span><span class="st">06 当前阶段</span><span class="tx">第 2 轮 · 等待 <span class="mono">ps</span> / <span class="mono">iostat</span> 输出（只读）。</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="replay" id="replay" hidden>
+            <div class="replay-card">
+              <div class="replay-k">HISTORY / READ-ONLY REPLAY</div>
+              <h3 id="replayTitle">—</h3>
+              <div class="rm" id="replayMeta">—</div>
+              <p>本稿只完整展开「Jenkins 部署 · 资源争用诊断」这一条；其余记录保留标题、轮次与时间，用来验证历史切换不会串上下文。</p>
+              <button class="btn" id="replayBack" type="button">
+                <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+                回到当前诊断
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="quick" aria-label="快捷问题">
+            <button class="qchip" type="button">端口被占用怎么办</button>
+            <button class="qchip" type="button">备份要停服务吗</button>
+            <button class="qchip" type="button">升级会丢配置吗</button>
+            <button class="qchip" type="button">构建队列一直积压</button>
+            <button class="qchip" type="button">Java 版本要求</button>
+            <button class="qchip" type="button">怎么回滚到上一版</button>
+          </div>
+          <div class="inbox">
+            <div class="attach" aria-hidden="true">
+              <button class="ibtn" type="button" title="附加文件" aria-label="附加文件"><svg class="ic" viewBox="0 0 16 16"><path d="M11.5 7.5l-4 4a2.5 2.5 0 01-3.5-3.5l4.5-4.5a1.8 1.8 0 012.5 2.5L6.5 10"/></svg></button>
+              <button class="ibtn" type="button" title="附加图片" aria-label="附加图片"><svg class="ic" viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.2" r="1.2"/><path d="M3 11.5l3.2-3 2.3 2.2 2-1.7 2.5 2.5"/></svg></button>
+              <button class="ibtn" type="button" title="粘贴代码" aria-label="粘贴代码"><svg class="ic" viewBox="0 0 16 16"><path d="M6 4L3 8l3 4M10 4l3 4-3 4"/></svg></button>
+              <button class="ibtn" type="button" title="引用知识" aria-label="引用知识"><svg class="ic" viewBox="0 0 16 16"><path d="M4 2.5h7l1.5 1.5V13H4z"/><path d="M6 7h4M6 9.5h4"/></svg></button>
+              <button class="ibtn" type="button" title="上下文追问" aria-label="上下文追问"><svg class="ic" viewBox="0 0 16 16"><path d="M3 3.5h10v7H7l-3 2.5v-2.5H3z"/></svg></button>
+            </div>
+            <textarea id="askInput" rows="1" placeholder="描述现象，或贴回命令输出…（/diagnose 进入诊断，/runbook 生成 Runbook）" aria-label="提问"></textarea>
+            <button class="send" id="sendBtn" type="button">发送
+              <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg>
+            </button>
+          </div>
+          <div class="comp-foot">
+            <span class="chint"><b>/diagnose</b> 故障诊断</span>
+            <span class="chint"><b>/runbook</b> 生成 Runbook</span>
+            <span class="push">发送 2,458 字给外部模型 · 脱敏 9 处 · 今日 4/200</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- context -->
+      <aside class="pane ctx" data-pane="ctx" aria-label="知识上下文">
+        <div class="pane-head"><span>知识上下文</span>
+          <button class="icon-btn" id="ctxToggle" type="button" aria-label="折叠知识上下文" aria-expanded="true">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>
+          </button>
+        </div>
+        <div class="ctx-main">
+          <div class="ctx-scroll">
+            <section class="csec">
+              <div class="csec-h"><span>检索范围 / SCOPE</span><button class="mini" id="scopeBtn" type="button">调整</button></div>
+              <div class="scope">
+                <button class="schip on" type="button">全部 17 篇</button>
+                <button class="schip" type="button">仅部署 / 运维</button>
+              </div>
+              <div class="slist" id="scopeList" hidden>
+                <button class="chk on" type="button"><span class="bx"></span>Jenkins 单机版部署操作文档<em>12 段</em></button>
+                <button class="chk on" type="button"><span class="bx"></span>LLM<em>9 段</em></button>
+                <button class="chk" type="button"><span class="bx"></span>Kubernetes 集群巡检<em>7 段</em></button>
+              </div>
+              <p class="hint">检索阶段按权限过滤，只检索你有权访问的笔记。<span id="scopeCount">已选 17 / 17 篇</span></p>
+            </section>
+
+            <section class="csec">
+              <div class="csec-h"><span>命中文档 / HITS</span><span>2</span></div>
+
+              <div class="doc-card" id="doc1">
+                <div class="dc-t"><span class="n">01</span>《Jenkins 单机版部署操作文档》</div>
+                <div class="dc-m"><span>段 12 · 1,142 字</span><span>更新 2026-12-05 17:34</span></div>
+                <div class="dc-match"><b>MATCH:</b> 命中「端口占用」「备份」</div>
+                <p class="dc-why">常用命令表给出服务状态、日志、初始密码与端口占用的查法；§14 说明停服后再打包。</p>
+                <div class="dc-more">→ 段落已随答案发送 · 可跳回原文</div>
+              </div>
+
+              <div class="doc-card" id="doc2">
+                <div class="dc-t"><span class="n">02</span>《LLM》</div>
+                <div class="dc-m"><span>段 03 · 1,059 字</span><span>更新 2026-11-28</span></div>
+                <div class="dc-match"><b>MATCH:</b> 命中「段落可指」「检索」</div>
+                <p class="dc-why">只把命中段落交给模型，并要求每个判断标出段落号；标不出号的判断不写。</p>
+                <div class="dc-more">→ 说明本稿「证据 → 段落号」的来源</div>
+              </div>
+            </section>
+
+            <section class="csec">
+              <div class="csec-h"><span>当前上下文 / CONTEXT</span><span>只读</span></div>
+              <div class="kv"><span>文档</span><b>Jenkins · §12 / §14</b></div>
+              <div class="kv"><span>范围</span><b>段 12 · 1,142 字 + 段 03 · 1,059 字</b></div>
+              <div class="kv"><span>轮次</span><b>第 2 轮 · 已排除 2 项</b></div>
+              <div class="kv"><span>模型</span><b>外部 · 2,458 字 · 脱敏 9 处</b></div>
+            </section>
+
+            <section class="csec" style="border-bottom:0">
+              <div class="qual">
+                <div class="qh"><i class="led a"></i>知识质量提醒</div>
+                <div class="qt">《Jenkins 备份与恢复 Runbook》已超期 92 天</div>
+                <p>最后复核 2026-09-04，超过 90 天复核期。别照旧执行生产操作，先对照 §14 核对停服顺序。</p>
+                <button class="qbtn" id="reviewBtn" type="button">查看复核差异 →</button>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="ctx-rail">
+          <button class="icon-btn" id="ctxOpen" type="button" aria-label="展开知识上下文">
+            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg>
+          </button>
+          <span class="v">KNOWLEDGE CONTEXT</span>
+          <span class="cnt">2</span>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var state = 'read';
+  var app = $('#app');
+  var readView = $('#readView');
+  var wsView = $('#wsView');
+  var thread = $('#thread');
+  var threadIn = $('#threadIn');
+  var input = $('#askInput');
+  var wsBody = $('#wsBody');
+  var toastEl = $('#toast');
+  var toastT = 0;
+
+  function toast(msg, hold){
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toastT);
+    toastT = setTimeout(function(){ toastEl.classList.remove('on'); }, hold || 2600);
+  }
+
+  function openWs(){
+    if (state === 'ws') return;
+    state = 'ws';
+    readView.hidden = true;
+    wsView.hidden = false;
+    app.setAttribute('data-view', 'ws');
+    if (thread) thread.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
+  function closeWs(){
+    if (state === 'read') return;
+    state = 'read';
+    wsView.hidden = true;
+    readView.hidden = false;
+    app.setAttribute('data-view', 'read');
+  }
+  function toggleWs(){ if (state === 'ws') closeWs(); else openWs(); }
+
+  $('#hotWs').addEventListener('click', openWs);
+  $('#expandWs').addEventListener('click', openWs);
+  $('#askBtn').addEventListener('click', openWs);
+  document.querySelectorAll('.lchip').forEach(function(b){
+    b.addEventListener('click', function(){
+      openWs();
+      input.value = b.getAttribute('data-q');
+      input.focus();
+      toast('已把追问带入工作台输入区');
+    });
+  });
+  $('#backRead').addEventListener('click', closeWs);
+  $('#wsHot').addEventListener('click', closeWs);
+
+  /* ── jumps in the reader ── */
+  var docCol = $('#docCol');
+  function jumpTo(id, label){
+    var el = document.getElementById(id);
+    if (!el) return;
+    var overflow = getComputedStyle(docCol).overflowY;
+    if (overflow === 'auto' || overflow === 'scroll'){
+      docCol.scrollTop = Math.max(0, el.offsetTop - 56);
+    } else {
+      var rect = el.getBoundingClientRect();
+      window.scrollTo({ top: Math.max(0, rect.top + window.pageYOffset - 56) });
+    }
+    $$('.blk.hit').forEach(function(b){ b.classList.remove('hit'); });
+    el.classList.add('hit');
+    var loc = $('#loc');
+    if (loc){
+      loc.hidden = false;
+      $('#locText').textContent = label || ('段 ' + id);
+    }
+  }
+  $('#jump12').addEventListener('click', function(){
+    jumpTo('p12', '证据 #1 · 段 12 · 常用命令');
+    toast('已跳回原文 §12 · 本次引用 1,142 字');
+  });
+  $('#llmEv').addEventListener('click', function(){
+    openWs();
+    wsBody.setAttribute('data-ctx', 'open');
+    var d = $('#doc2');
+    if (d){
+      d.classList.add('flash');
+      setTimeout(function(){ d.classList.remove('flash'); }, 1800);
+    }
+    toast('《LLM》段 03 · 已在知识上下文中定位');
+  });
+
+  /* ── modes ── */
+  var MODES = {
+    qa: { name: '知识问答', line: '只按命中段落回答，逐条标段落号', ph: '问点什么，例如「Jenkins 备份要停服务吗」…' },
+    diag: { name: '故障诊断', line: '现象 → 命令 → 输出 → 排除；只读优先，写操作需审批', ph: '描述现象，或贴回命令输出…（/diagnose 进入诊断）' },
+    cmd: { name: '命令助手', line: '给命令、参数解释与风险标签，不默认执行', ph: '要做什么？例如「查 8080 被谁占用」…' },
+    plan: { name: '方案生成', line: '输出可执行 Runbook 清单，标注前置条件与回滚点', ph: '描述目标与约束…（/runbook 生成 Runbook）' }
+  };
+  function setMode(key){
+    var m = MODES[key];
+    if (!m) return;
+    $$('.mode').forEach(function(b){
+      var on = b.getAttribute('data-mode') === key;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $('#modeName').textContent = 'MODE 0' + (key === 'qa' ? '1' : key === 'diag' ? '2' : key === 'cmd' ? '3' : '4') + ' · ' + m.name;
+    $('#modeLine').textContent = m.line;
+    $('#modeDesc').textContent = 'MODE ' + (key === 'qa' ? '01' : key === 'diag' ? '02' : key === 'cmd' ? '03' : '04') + ' · ' + m.name;
+    if (input) input.placeholder = m.ph;
+    toast('已切换 · ' + m.name + '（只影响新提问，历史对话保留）');
+  }
+  $$('.mode').forEach(function(b){
+    b.addEventListener('click', function(){ setMode(b.getAttribute('data-mode')); });
+  });
+
+  /* ── step branches ── */
+  $$('.judge').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var card = btn.closest('.step');
+      var body = card.querySelector('.branches');
+      var open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      body.hidden = !open;
+      card.classList.toggle('open', open);
+      var lab = btn.querySelector('.jlabel');
+      if (lab) lab.textContent = open ? '收起判断' : '结果判断';
+    });
+  });
+
+  /* ── actions ── */
+  var ACT = {
+    runbook: '已生成草稿 · Jenkins 部署诊断 Runbook（未发布，需复核）',
+    case: '已生成草稿 · 案例 CASE-2026-1205-03（待补最终验证）',
+    link: '已关联 2 篇 ·《Jenkins 单机版部署操作文档》《LLM》'
+  };
+  $$('[data-act]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var a = b.getAttribute('data-act');
+      if (a === 'note'){
+        var on = b.getAttribute('aria-pressed') === 'true';
+        b.setAttribute('aria-pressed', on ? 'false' : 'true');
+        b.classList.toggle('on', !on);
+        b.querySelector('.alab').textContent = on ? '存为笔记' : '已存为笔记';
+        toast(on ? '已取消保存' : '已存为笔记 · 问：Jenkins 部署过程中应该注意哪些问题');
+        return;
+      }
+      toast(ACT[a] || '已完成');
+    });
+  });
+
+  /* ── copy command ── */
+  $$('[data-copy]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var pre = b.closest('.cmd').querySelector('pre');
+      var txt = pre ? pre.textContent : '';
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(function(){});
+      } catch (e) {}
+      toast('已复制命令 · ' + txt.split(String.fromCharCode(10)).length + ' 行');
+    });
+  });
+
+  /* ── history replay ── */
+  var replay = $('#replay');
+  function setCurrent(){
+    $$('.hitem').forEach(function(x){ x.classList.toggle('on', x.getAttribute('data-current') === '1'); });
+  }
+  $$('.hitem').forEach(function(it){
+    it.addEventListener('click', function(){
+      if (it.getAttribute('data-current') === '1'){ closeReplay(); return; }
+      $$('.hitem').forEach(function(x){ x.classList.remove('on'); });
+      it.classList.add('on');
+      $('#replayTitle').textContent = it.getAttribute('data-title');
+      $('#replayMeta').textContent = (it.getAttribute('data-meta') || '') + ' · 只读回放';
+      replay.hidden = false;
+    });
+  });
+  function closeReplay(){ replay.hidden = true; setCurrent(); }
+  $('#replayBack').addEventListener('click', closeReplay);
+
+  /* ── context collapse ── */
+  $('#ctxToggle').addEventListener('click', function(){
+    wsBody.setAttribute('data-ctx', 'closed');
+    $('#ctxToggle').setAttribute('aria-expanded', 'false');
+  });
+  $('#ctxOpen').addEventListener('click', function(){
+    wsBody.setAttribute('data-ctx', 'open');
+    $('#ctxToggle').setAttribute('aria-expanded', 'true');
+  });
+
+  /* ── scope ── */
+  $('#scopeBtn').addEventListener('click', function(){
+    var l = $('#scopeList');
+    l.hidden = !l.hidden;
+    this.textContent = l.hidden ? '调整' : '收起';
+  });
+  $$('.schip').forEach(function(b){
+    b.addEventListener('click', function(){
+      $$('.schip').forEach(function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+      toast('检索范围 · ' + b.textContent.trim());
+    });
+  });
+  $$('.chk').forEach(function(c){
+    c.addEventListener('click', function(){
+      c.classList.toggle('on');
+      var n = $$('.chk.on').length;
+      $('#scopeCount').textContent = '已选 ' + (n ? n * 6 : 17) + ' / 17 篇';
+    });
+  });
+  $('#reviewBtn').addEventListener('click', function(){
+    toast('已打开复核差异 · 2026-09-04 之后 §14 有 2 处改动');
+  });
+
+  /* ── composer ── */
+  function send(){
+    var v = input.value.trim();
+    if (!v) { toast('先写一句现象，或直接贴命令输出'); input.focus(); return; }
+    if (v.indexOf('/diagnose') === 0){
+      setMode('diag');
+      input.value = '';
+      input.focus();
+      return;
+    }
+    if (v.indexOf('/runbook') === 0){
+      input.value = '';
+      toast('Runbook 生成 · 先完成一次诊断，或在回答下方点「生成 Runbook」');
+      return;
+    }
+    var row = document.createElement('div');
+    row.className = 'turn turn-user';
+    var lab = document.createElement('div');
+    lab.className = 'turn-lab';
+    var w = document.createElement('span'); w.className = 'who you'; w.textContent = 'YOU';
+    var t = document.createElement('span'); t.textContent = '刚刚';
+    lab.appendChild(w); lab.appendChild(t);
+    var p = document.createElement('p');
+    p.className = 'qtext';
+    p.textContent = v;
+    row.appendChild(lab); row.appendChild(p);
+    threadIn.appendChild(row);
+
+    var note = document.createElement('div');
+    note.className = 'sys-note';
+    note.textContent = 'STATIC DRAFT · 未连接模型。真实环境：检索 17 篇 → 只发送命中段落 → 每条判断带段落号。';
+    threadIn.appendChild(note);
+
+    input.value = '';
+    thread.scrollTop = thread.scrollHeight;
+    toast('已加入对话 · 静态设计稿不返回结论');
+  }
+  $('#sendBtn').addEventListener('click', send);
+  input.addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); send(); }
+  });
+  $$('.qchip').forEach(function(c){
+    c.addEventListener('click', function(){
+      input.value = c.textContent.trim();
+      input.focus();
+    });
+  });
+  $('#newChat').addEventListener('click', function(){
+    input.value = '';
+    input.focus();
+    closeReplay();
+    toast('新建对话 · 输入区已清空（演示稿保留诊断内容）');
+  });
+
+  /* ── mobile panes ── */
+  $$('.mp').forEach(function(b){
+    b.addEventListener('click', function(){
+      $$('.mp').forEach(function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+      var key = b.getAttribute('data-pane');
+      $$('.pane').forEach(function(p){
+        p.classList.toggle('on', p.getAttribute('data-pane') === key);
+      });
+    });
+  });
+
+  /* ── note filter ── */
+  function bindFilter(el){
+    if (!el) return;
+    el.addEventListener('input', function(){
+      var v = el.value.trim().toLowerCase();
+      var n = 0;
+      $$('.note').forEach(function(x){
+        var hit = !v || (x.getAttribute('data-title') || '').toLowerCase().indexOf(v) > -1;
+        x.hidden = !hit;
+        if (hit) n++;
+      });
+      if (v) toast('筛选「' + el.value.trim() + '」· ' + n + ' 篇命中');
+    });
+  }
+  bindFilter($('#noteSearch'));
+  bindFilter($('#noteSearch2'));
+
+  /* ── ghost buttons ── */
+  $$('[data-ghost]').forEach(function(b){
+    b.addEventListener('click', function(){ toast(b.getAttribute('data-ghost')); });
+  });
+
+  /* ── keyboard ── */
+  document.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'j' || e.key === 'J')){
+      e.preventDefault();
+      toggleWs();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')){
+      e.preventDefault();
+      var s = $('#noteSearch');
+      if (s) s.focus();
+      return;
+    }
+    if (e.key === 'Escape'){
+      if (!replay.hidden){ closeReplay(); return; }
+      if (state === 'ws') closeWs();
+    }
+  });
+})();
+</script>
+</body>
+</html>

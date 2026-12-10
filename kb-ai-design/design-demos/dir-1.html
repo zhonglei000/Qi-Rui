@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ops-kb · Jenkins 单机版部署操作文档</title>
+<style>
+:root{
+  --paper:#FAF5E9;
+  --rail:#F5EEDF;
+  --ink:#23201B;
+  --title:#1B1916;
+  --sec:#6F675B;
+  --meta:#72695B;
+  --hair:#D8CFBE;
+  --hair2:#E6DDCC;
+  --red:#B4342A;
+  --flash:#FBF0EE;
+  --ans:#3B352D;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{height:100%}
+body{
+  height:100%;overflow:hidden;
+  background:var(--paper);color:var(--ink);
+  font-family:"Noto Serif CJK SC",serif;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+::selection{background:#EBCFC9;color:#1B1916}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit}
+:focus-visible{outline:1px solid var(--red);outline-offset:3px}
+.grain{position:fixed;inset:0;z-index:90;pointer-events:none;opacity:.55;mix-blend-mode:multiply}
+
+/* ---------- top ---------- */
+.top{
+  display:grid;grid-template-columns:248px 720px 320px;column-gap:20px;
+  align-items:center;height:56px;padding-right:112px;
+  border-bottom:1px solid var(--hair2);
+}
+.brand{
+  padding-left:32px;white-space:nowrap;
+  font:500 13px/1 "Noto Sans CJK SC",sans-serif;
+  letter-spacing:.17em;color:var(--title);
+}
+.brand i{display:inline-block;width:4px;height:4px;margin-left:7px;vertical-align:2px;background:var(--red)}
+.search{
+  margin-left:40px;width:272px;height:40px;
+  border:1px solid var(--hair);background:transparent;
+  display:flex;align-items:center;padding:0 10px 0 12px;
+}
+.search:focus-within{border-color:var(--ink)}
+.search input{
+  flex:1;min-width:0;height:100%;border:0;background:transparent;outline:none;
+  font:12px/1 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--ink);
+}
+.search input::placeholder{color:var(--meta)}
+.search .sk{font:12px/1 ui-monospace,"Noto Sans Mono CJK SC",Menlo,Consolas,monospace;color:var(--meta);padding-left:8px}
+.top-right{
+  grid-column:3;justify-self:end;display:flex;align-items:center;gap:14px;
+  white-space:nowrap;
+}
+.td{font:12px/1 "Noto Sans CJK SC",sans-serif;letter-spacing:.06em;color:var(--meta)}
+.tsep{width:1px;height:12px;background:var(--hair)}
+.quota{font:12px/1 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+.quota b{font-weight:500;color:var(--ink)}
+
+/* ---------- shell ---------- */
+.layout{
+  display:grid;grid-template-columns:248px 720px 320px;grid-template-rows:minmax(0,1fr);column-gap:20px;
+  height:calc(100vh - 56px);padding-right:112px;
+}
+.notes{height:100%;min-height:0;display:flex;flex-direction:column;background:var(--rail);padding:34px 0 24px}
+.notes-head{display:flex;align-items:baseline;justify-content:space-between;padding:0 26px 0 32px;margin-bottom:24px}
+.notes-head .nh{font:12px/1 "Noto Sans CJK SC",sans-serif;letter-spacing:.14em;color:var(--sec)}
+.notes-head .nc{font:12px/1 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+.notes-list{flex:1;overflow-y:auto;min-height:0;padding:0 26px 4px 32px;scrollbar-width:none}
+.notes-list::-webkit-scrollbar{display:none}
+.group{margin-bottom:22px}
+.glabel{display:flex;align-items:center;gap:10px;margin-bottom:5px;font:12px/1.3 "Noto Sans CJK SC",sans-serif;letter-spacing:.08em;color:var(--sec)}
+.gline{flex:1;height:1px;background:var(--hair2)}
+.note{
+  display:block;width:100%;min-height:40px;text-align:left;
+  margin:0 0 0 -14px;padding:10px 0 10px 12px;
+  background:none;border:0;border-left:2px solid transparent;
+  font:14px/1.5 "Noto Serif CJK SC",serif;color:#3B352D;text-wrap:balance;
+  cursor:pointer;transition:color .18s ease;
+}
+.note:hover{color:var(--title)}
+.note.active{border-left-color:var(--red);color:var(--title);font-weight:600}
+.note .nmeta{display:block;margin-top:4px;font:12px/1.45 "Noto Sans CJK SC",sans-serif;font-weight:400;letter-spacing:.04em;color:var(--meta)}
+.rail-foot{padding:16px 26px 0 32px;min-height:34px;font:12px/1.5 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--meta)}
+
+/* ---------- reader ---------- */
+.reader{height:100%;min-height:0;overflow-y:auto;padding:38px 40px 60px;scrollbar-width:none}
+.reader::-webkit-scrollbar{display:none}
+.reader-in{width:640px}
+.crumb{display:flex;align-items:center;gap:9px;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.1em;color:var(--meta)}
+.crumb .sep{color:#B9AD98}
+h1{margin:14px 0 12px;font-size:32px;line-height:1.38;font-weight:600;letter-spacing:.005em;color:var(--title);text-wrap:balance}
+.doc-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;font:12px/1.5 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+.doc-meta .b{color:#3B352D}
+.doc-meta .mref{display:inline-flex;align-items:center;gap:6px}
+.doc-meta .mref i{display:inline-block;width:4px;height:4px;background:var(--red)}
+.title-rule{width:56px;height:1px;background:var(--hair);margin:24px 0 20px}
+.blk{position:relative;z-index:0;margin:0 0 28px}
+.blk::before{content:"";position:absolute;inset:-12px -18px -12px -18px;background:var(--flash);opacity:0;transition:opacity .7s ease;z-index:-1}
+.blk.flash::before{opacity:1;transition:none}
+.blk-head{position:relative;display:flex;align-items:baseline;margin:0 0 10px;font:12px/1.4 "Noto Sans CJK SC",sans-serif;font-weight:400;letter-spacing:.14em;color:var(--sec)}
+.pnum{position:absolute;left:-40px;top:1px;width:30px;text-align:right;font:12px/1.4 ui-monospace,"Noto Sans Mono CJK SC",Menlo,Consolas,monospace;letter-spacing:0;color:var(--meta);transition:color .2s ease}
+.blk:hover .pnum{color:var(--red)}
+.blk p{margin:0 0 18px;font-size:17px;line-height:1.9;letter-spacing:.01em;color:var(--ink);text-align:left;text-wrap:pretty}
+.blk p:last-child{margin-bottom:0}
+.blk .lead{margin:0 0 8px;font-size:14px;line-height:1.8;color:var(--sec)}
+.cmds{width:100%;border-collapse:collapse;table-layout:fixed;margin:4px 0 6px}
+.cmds thead th{padding:0 0 7px;text-align:left;font:12px/1.4 "Noto Sans CJK SC",sans-serif;font-weight:400;letter-spacing:.1em;color:var(--meta)}
+.cmds thead th:first-child{width:132px}
+.cmds tbody th{width:132px;padding:9px 18px 9px 0;text-align:left;vertical-align:top;border-top:1px solid var(--hair2);font:13px/1.6 "Noto Sans CJK SC",sans-serif;font-weight:400;color:var(--sec)}
+.cmds tbody td{padding:9px 0;vertical-align:top;border-top:1px solid var(--hair2)}
+.cmds code{font-family:ui-monospace,"Noto Sans Mono CJK SC",Menlo,Consolas,monospace;font-size:13px;line-height:1.65;color:var(--ink);overflow-wrap:anywhere}
+.cmds tbody tr:last-child th,.cmds tbody tr:last-child td{border-bottom:1px solid var(--hair2)}
+.excerpt-end{display:flex;align-items:center;gap:12px;margin-top:4px;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.05em;color:var(--meta)}
+.excerpt-end::before{content:"";width:24px;height:1px;background:var(--hair)}
+.bdot{position:absolute;right:-32px;width:40px;height:40px;padding:0;border:0;background:none;cursor:pointer;z-index:4;opacity:0;pointer-events:none;transition:opacity .3s ease}
+.has-answer .bdot{opacity:1;pointer-events:auto}
+.bdot::before{content:"";position:absolute;left:18px;top:18px;width:4px;height:4px;background:var(--red);transition:transform .18s ease}
+.bdot:hover::before{transform:scale(1.6)}
+
+/* ---------- margin ---------- */
+.margin{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--hair);padding:34px 0 0 28px}
+.margin-scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none;padding-bottom:10px}
+.margin-scroll::-webkit-scrollbar{display:none}
+.ask-head{display:flex;align-items:baseline;gap:6px}
+.ask-mark{font:600 16px/1 "Noto Serif CJK SC",serif;color:var(--red)}
+.ask-time{font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+.ask-scope{margin-left:auto;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+.question{margin:10px 0 0;font:500 15px/1.65 "Noto Serif CJK SC",serif;letter-spacing:.01em;color:var(--title);text-wrap:balance}
+.q-rule{width:28px;height:1px;background:var(--hair);margin:16px 0}
+.thinking{display:flex;align-items:center;gap:3px;min-height:40px;font:12px/1.8 "Noto Sans CJK SC",sans-serif;letter-spacing:.08em;color:var(--sec);opacity:0;transition:opacity .18s ease}
+.thinking .tick{color:var(--red);animation:blink 1.15s steps(1) infinite}
+@keyframes blink{50%{opacity:.12}}
+.aline{position:relative;border-left:2px solid transparent;margin:0 0 14px -14px;padding-left:12px;transition:border-color .25s ease}
+.aline:last-child{margin-bottom:0}
+.aline p{margin:0;font-size:14px;line-height:1.95;letter-spacing:.01em;color:var(--ans);text-align:left;text-wrap:pretty}
+.aline p code{font-family:ui-monospace,"Noto Sans Mono CJK SC",Menlo,Consolas,monospace;font-size:12.5px;color:var(--ink);overflow-wrap:anywhere}
+.aline.active{border-left-color:var(--red)}
+.aline.active p{color:var(--ink)}
+.aline.emph,.aline.hover{border-left-color:var(--red)}
+.aline.emph p,.aline.hover p{color:var(--title)}
+.nb{white-space:nowrap}
+.cite-wrap{position:relative;display:inline-block;margin-left:2px;vertical-align:super;font-size:10.5px;line-height:1;color:var(--red)}
+.cite{position:absolute;left:-15px;top:-15px;width:40px;height:40px;padding:0;border:0;background:none;cursor:pointer;z-index:5}
+.cite:focus-visible{outline:1px solid var(--red);outline-offset:-10px}
+.cite-wrap:hover .cg{color:#8E2319}
+.mdot{position:absolute;left:-14px;width:40px;height:40px;padding:0;border:0;background:none;cursor:pointer;z-index:3;opacity:0;pointer-events:none;transition:opacity .3s ease}
+.has-answer .mdot{opacity:1;pointer-events:auto}
+.mdot::before{content:"";position:absolute;left:18px;top:18px;width:4px;height:4px;background:var(--red);opacity:.85}
+.snip{margin:14px 0 2px;padding-top:10px;border-top:1px solid var(--hair)}
+.snip.open{animation:snipin .3s ease both}
+@keyframes snipin{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
+.snip-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:4px;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.08em;color:var(--sec)}
+.snip-head .s2{letter-spacing:.04em;color:var(--meta)}
+.snip-row{padding:8px 0;border-top:1px solid var(--hair2)}
+.snip-row .sr-k{display:block;margin-bottom:2px;font:12px/1.5 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--meta)}
+.snip-row code{display:block;font-family:ui-monospace,"Noto Sans Mono CJK SC",Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
+.snip-jump{display:flex;align-items:center;width:100%;min-height:40px;margin-top:2px;padding:0;border:0;background:none;text-align:left;font:12px/1.5 "Noto Sans CJK SC",sans-serif;letter-spacing:.02em;color:var(--sec);text-decoration:underline;text-decoration-color:#C9BEAA;text-underline-offset:4px;cursor:pointer}
+.snip-jump:hover{color:var(--title);text-decoration-color:var(--red)}
+.snip-status{display:inline-flex;align-items:center;gap:6px;margin-top:2px;font:12px/1.5 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--sec)}
+.snip-status::before{content:"";width:4px;height:4px;background:var(--red)}
+.ev{margin-top:22px;padding-top:12px;border-top:1px solid var(--hair)}
+.ev-head{display:flex;align-items:baseline;justify-content:space-between;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.12em;color:var(--sec)}
+.ev-count{font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+.ev-row{display:flex;gap:9px;padding:9px 0 8px;border-top:1px solid var(--hair2);margin-top:6px}
+.ev-no{flex:0 0 14px;font:12px/1.5 "Noto Serif CJK SC",serif;color:var(--red)}
+.ev-no.dim{color:var(--meta)}
+.ev-t{display:block;font:12px/1.5 "Noto Sans CJK SC",sans-serif;letter-spacing:.01em;color:var(--ink)}
+.ev-m{display:block;margin-top:1px;font:12px/1.5 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+.acts{display:flex;flex-wrap:wrap;gap:2px 18px;margin-top:12px}
+.acts button{min-height:40px;margin-left:-8px;padding:0 8px;border:0;background:none;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--sec);text-decoration:underline;text-decoration-color:#C9BEAA;text-underline-offset:4px;cursor:pointer}
+.acts button:hover{color:var(--title);text-decoration-color:var(--red)}
+.act-note{flex-basis:100%;font:12px/1.6 "Noto Sans CJK SC",sans-serif;letter-spacing:.02em;color:var(--meta)}
+.measure{margin-top:10px;padding-top:12px;border-top:1px solid var(--hair2);font:12px/1.75 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--meta)}
+.measure b{font-weight:500;color:var(--ink)}
+.refusal{padding:4px 0 0}
+.refusal p{margin:0 0 8px;font:14px/1.95 "Noto Serif CJK SC",serif;color:var(--ans)}
+.refusal .sub{font:12px/1.6 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--meta)}
+.refusal button{min-height:40px;padding:0;margin-top:4px;border:0;background:none;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--sec);text-decoration:underline;text-decoration-color:#C9BEAA;text-underline-offset:4px;cursor:pointer}
+.refusal button:hover{color:var(--title);text-decoration-color:var(--red)}
+.composer{flex-shrink:0;margin-top:8px;padding:14px 0 24px;border-top:1px solid var(--hair)}
+.comp-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px;font:12px/1.4 "Noto Sans CJK SC",sans-serif;letter-spacing:.03em;color:var(--meta)}
+.ask-line{position:relative;display:flex;align-items:center}
+.ask-line input{width:100%;height:40px;padding:0 42px 0 0;border:0;border-bottom:1px solid #B9AD98;background:transparent;outline:none;font:14px/1.4 "Noto Serif CJK SC",serif;color:var(--ink);letter-spacing:.01em}
+.ask-line input::placeholder{color:var(--meta);letter-spacing:.02em}
+.ask-line input:focus{border-bottom-color:var(--ink)}
+.enter-hint{position:absolute;right:0;top:50%;transform:translateY(-50%);font:12px/1 "Noto Sans CJK SC",sans-serif;letter-spacing:.04em;color:var(--meta)}
+
+@media (max-width:1359px){
+  .top{display:flex;gap:40px;padding:0 28px;height:56px}
+  .brand{padding-left:0}
+  .search{margin-left:0}
+  .top-right{margin-left:auto}
+  .layout{grid-template-columns:220px minmax(0,1fr) 300px;column-gap:24px;padding-right:28px}
+  .reader{padding:34px 32px 50px}
+  .reader-in{width:auto;max-width:640px}
+  .margin{padding-left:24px}
+}
+@media (max-width:1000px){
+  body{height:auto;overflow:visible}
+  .top{display:flex;flex-wrap:wrap;height:auto;padding:12px 24px 14px;gap:10px 16px;align-items:center}
+  .brand{padding-left:0}
+  .search{order:3;width:100%;margin-left:0}
+  .top-right{margin-left:auto}
+  .layout{display:block;height:auto;padding:0}
+  .notes{height:auto;max-height:360px;padding:26px 0 16px}
+  .reader{height:auto;overflow:visible;padding:30px 24px 44px}
+  .reader-in{width:auto;max-width:640px;margin:0 auto}
+  .margin{height:auto;border-left:0;border-top:1px solid var(--hair);padding:26px 24px 30px}
+  .margin-scroll{flex:none;overflow:visible}
+  .bdot,.mdot,.pnum{display:none}
+  .aline{margin-left:0}
+  .grain{display:none}
+}
+@media (max-width:760px){
+  .top{padding:12px 20px;gap:10px 14px}
+  .notes{padding:22px 0 14px;max-height:330px}
+  .notes-head,.notes-list,.rail-foot{padding-left:20px;padding-right:20px}
+  .notes-head{margin-bottom:18px}
+  .reader{padding:24px 20px 36px}
+  h1{font-size:27px}
+  .doc-meta{letter-spacing:.03em}
+  .cmds tbody th{width:38%;padding-right:10px}
+  .margin{padding:24px 20px 28px}
+  .comp-label{letter-spacing:.02em}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.001ms!important;transition-duration:.001ms!important}
+}
+</style>
+</head>
+<body>
+<canvas id="grain" class="grain" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div class="brand">ops-kb<i></i></div>
+  <form class="search" id="searchForm" role="search">
+    <input id="searchInput" type="text" placeholder="搜 17 篇笔记…" aria-label="搜索笔记">
+    <span class="sk">/</span>
+  </form>
+  <div class="top-right">
+    <span class="td">2026-12-05</span>
+    <span class="tsep" aria-hidden="true"></span>
+    <span class="quota">今日 <b>4</b>/200</span>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="notes" aria-label="笔记列表">
+    <div class="notes-head"><span class="nh">笔记</span><span class="nc">17 篇</span></div>
+    <div class="notes-list">
+      <div class="group">
+        <div class="glabel"><span>今天</span><span class="gline"></span></div>
+        <button class="note active" type="button">Jenkins 单机版部署操作文档<span class="nmeta">1.5 万字 · 17:34</span></button>
+      </div>
+      <div class="group">
+        <div class="glabel"><span>2026-11-30</span><span class="gline"></span></div>
+        <button class="note" type="button">JAVA 项目从单体，前后端分离到微服务演进综合案例</button>
+        <button class="note" type="button">关于本文档</button>
+        <button class="note" type="button">GitLab 单机版部署操作文档</button>
+        <button class="note" type="button">SaaS 标准环境搭建指南</button>
+        <button class="note" type="button">部署Kubernetes1.35版本</button>
+        <button class="note" type="button">Linux 网络排障三件套</button>
+        <button class="note" type="button">阿里云产品</button>
+        <button class="note" type="button">LLM</button>
+        <button class="note" type="button">HAProxy 与 Nginx 负载均衡选型对比</button>
+        <button class="note" type="button">OceanBase</button>
+        <button class="note" type="button">Linux 生产环境内核参数调优实战指南</button>
+        <button class="note" type="button">Kubernetes 集群日常巡检与健康检查实践</button>
+      </div>
+    </div>
+    <div class="rail-foot" id="railStatus" aria-live="polite">自托管 · 仅你可见</div>
+  </aside>
+
+  <article class="reader" id="reader" aria-label="笔记正文">
+    <div class="reader-in">
+      <div class="crumb"><span>笔记</span><span class="sep">/</span><span>节选 · 段 11–13</span></div>
+      <h1>Jenkins 单机版部署操作文档</h1>
+      <div class="doc-meta">
+        <span>1.5 万字</span><span>·</span><span>2026-12-05 17:34</span><span>·</span>
+        <span class="mref"><i aria-hidden="true"></i><span id="noteCount">1 处旁批</span></span>
+      </div>
+      <div class="title-rule"></div>
+
+      <section class="blk" id="p11" data-para="11">
+        <h2 class="blk-head"><span class="pnum">11</span><span>文档说明</span></h2>
+        <p>文档说明：本文面向在一台 Linux 服务器上部署 Jenkins 的运维人员，采用 Jenkins 官方 Linux 软件源安装方式（LTS 稳定线），由系统包管理器完成安装、升级和 systemd 服务托管。</p>
+      </section>
+
+      <section class="blk" id="p12" data-para="12">
+        <h2 class="blk-head"><span class="pnum">12</span><span>部署形态与核对命令</span></h2>
+        <p>Jenkins 的部署形态分为两种：安装包方式（本文采用）——通过 apt/dnf 安装 jenkins 包，自动创建 jenkins 用户、注册 systemd 服务、设置 JENKINS_HOME，升级由包管理器完成，适合生产环境。WAR 包方式——直接运行 jenkins.war，灵活但需要自行编写服务脚本，适合临时验证。</p>
+        <p class="lead">部署完成后，按这张表逐项核对：</p>
+        <table class="cmds">
+          <thead><tr><th scope="col">目的</th><th scope="col">命令</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">查看服务状态</th><td><code>sudo systemctl status jenkins</code></td></tr>
+            <tr><th scope="row">实时日志</th><td><code>sudo journalctl -u jenkins -f</code></td></tr>
+            <tr><th scope="row">初始管理员密码</th><td><code>sudo cat /var/lib/jenkins/secrets/initialAdminPassword</code></td></tr>
+            <tr><th scope="row">数据目录</th><td><code>/var/lib/jenkins</code></td></tr>
+            <tr><th scope="row">查看端口占用</th><td><code>sudo ss -ltnp | grep 8080</code></td></tr>
+          </tbody>
+        </table>
+        <button class="bdot" type="button" title="段 12 · 见旁批" aria-label="段 12，见右侧旁批"></button>
+      </section>
+
+      <section class="blk" id="p13" data-para="13">
+        <h2 class="blk-head"><span class="pnum">13</span><span>版本与依赖</span></h2>
+        <p>文档不锁定具体 Jenkins 版本号，安装时默认获取 -stable 源中的最新 LTS 版本。Jenkins 对 Java 版本有强依赖，官方当前要求 Java 21 或更高版本，部署前务必先确认 Java 环境。</p>
+      </section>
+
+      <div class="excerpt-end">节选至此 · 全文 1.5 万字</div>
+    </div>
+  </article>
+
+  <aside class="margin" aria-label="旁批">
+    <div class="margin-scroll" id="marginScroll">
+      <div class="ask-head">
+        <span class="ask-mark">问</span>
+        <span class="ask-time" id="askTime">· 21:04</span>
+        <span class="ask-scope">只查这 17 篇</span>
+      </div>
+      <p class="question" id="question">Jenkins部署过程中应该注意哪些问题</p>
+      <div class="q-rule"></div>
+
+      <div class="thinking" id="thinking" role="status" hidden>思考中<span class="tick">。</span></div>
+
+      <div id="answerWrap" aria-live="polite">
+        <div id="answerLines"></div>
+
+        <div class="ev">
+          <div class="ev-head"><span>证</span><span class="ev-count">2 篇</span></div>
+          <div class="ev-row">
+            <span class="ev-no">①</span>
+            <div><span class="ev-t">Jenkins 单机版部署操作文档</span><span class="ev-m">段 12 · 1,142 字</span></div>
+          </div>
+          <div class="ev-row">
+            <span class="ev-no dim">②</span>
+            <div><span class="ev-t">LLM</span><span class="ev-m">段 03 · 1,059 字 · 另页</span></div>
+          </div>
+        </div>
+
+        <div class="acts">
+          <button id="saveBtn" type="button">存为笔记</button>
+          <button id="replayBtn" type="button">重问这一句</button>
+          <span class="act-note" id="saveNote" hidden></span>
+        </div>
+
+        <div class="measure">
+          <div>本次发送 <b>2,458</b> 字给外部模型</div>
+          <div>脱敏 9 处 · 今日 4/200</div>
+        </div>
+      </div>
+
+      <div class="refusal" id="refusal" hidden>
+        <p>这 17 篇里没有能回答这一问的段落。</p>
+        <p class="sub">没有发送给外部模型。</p>
+        <button id="backBtn" type="button">回到 21:04 那一问</button>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="comp-label"><span id="followLabel">追问 · 接在 21:04 之后</span><span>带上一问的上下文</span></div>
+      <form class="ask-line" id="askForm">
+        <input id="askInput" type="text" placeholder="问这一页…" autocomplete="off" aria-label="问这一页">
+        <span class="enter-hint">回车</span>
+      </form>
+    </div>
+  </aside>
+</main>
+
+<template id="answerTpl">
+  <div class="aline" data-line="1">
+    <p>先确认服务是否真的起来了，再动配置：<code>systemctl status</code> 看服务状态，需要时启动、停止或重启；<code>journalctl -u jenkins -f</code> <span class="nb">跟实时日志。</span><span class="cite-wrap"><span class="cg">①</span><button class="cite" type="button" aria-label="引用①：Jenkins 单机版部署操作文档 段 12" title="① 段 12 · 1,142 字"></button></span></p>
+    <button class="mdot" type="button" title="段 12 · 跳到正文" aria-label="段 12，跳到正文"></button>
+    <div class="snip" hidden>
+      <div class="snip-head"><span>原文 · 段 12</span><span class="s2">节选</span></div>
+      <div class="snip-row"><span class="sr-k">查看服务状态</span><code>sudo systemctl status jenkins</code></div>
+      <div class="snip-row"><span class="sr-k">实时日志</span><code>sudo journalctl -u jenkins -f</code></div>
+      <div class="snip-row"><span class="sr-k">初始管理员密码</span><code>sudo cat /var/lib/jenkins/secrets/initialAdminPassword</code></div>
+      <div class="snip-row"><span class="sr-k">数据目录</span><code>/var/lib/jenkins</code></div>
+      <div class="snip-row"><span class="sr-k">查看端口占用</span><code>sudo ss -ltnp | grep 8080</code></div>
+      <button class="snip-jump" type="button">再点一次 ① · 跳到正文段 12　→</button>
+      <span class="snip-status" hidden>已定位 · 正文段 12</span>
+    </div>
+  </div>
+  <div class="aline" data-line="2">
+    <p>初始管理员密码在 <code>/var/lib/jenkins/secrets/<wbr>initialAdminPassword</code>；数据目录是 <code>/var/lib/jenkins</code>。端口占用用 <code>ss -ltnp</code> 核，8080 被占再改端口或监听地址。</p>
+  </div>
+  <div class="aline" data-line="3">
+    <p>手工备份前先停服务，再打包数据目录；升级主程序用包管理器命令。</p>
+  </div>
+</template>
+
+<script>
+(function(){
+  'use strict';
+  var REAL_Q = 'Jenkins部署过程中应该注意哪些问题';
+  var currentQ = REAL_Q;
+  var saved = false;
+  var $ = function(id){ return document.getElementById(id); };
+  var answerLines = $('answerLines');
+  var answerWrap = $('answerWrap');
+  var thinking = $('thinking');
+  var refusal = $('refusal');
+  var noteCount = $('noteCount');
+  var marginScroll = $('marginScroll');
+  var reader = $('reader');
+  var tpl = $('answerTpl');
+
+  function nowHM(){
+    var d = new Date();
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function setTime(t){
+    $('askTime').textContent = '· ' + t;
+    $('followLabel').textContent = '追问 · 接在 ' + t + ' 之后';
+  }
+  function cloneAnswer(){
+    answerLines.innerHTML = '';
+    answerLines.appendChild(tpl.content.cloneNode(true));
+  }
+  function placeDots(){
+    var alines = document.querySelectorAll('.aline');
+    for(var i=0;i<alines.length;i++){
+      var al = alines[i];
+      var p = al.querySelector('p');
+      var md = al.querySelector('.mdot');
+      if(!p || !md) continue;
+      var lh = parseFloat(getComputedStyle(p).lineHeight) || 27;
+      md.style.top = (p.offsetTop + lh * 0.76 - 20) + 'px';
+    }
+    var blk = $('p12');
+    if(blk){
+      var pp = blk.querySelector('p');
+      var bd = blk.querySelector('.bdot');
+      if(pp && bd){
+        var blh = parseFloat(getComputedStyle(pp).lineHeight) || 32;
+        bd.style.top = (pp.offsetTop + blh * 0.76 - 20) + 'px';
+      }
+    }
+  }
+  function resetSave(){
+    saved = false;
+    $('saveBtn').textContent = '存为笔记';
+    $('saveNote').hidden = true;
+    $('saveNote').textContent = '';
+  }
+  function ask(q, ok, t, animate){
+    currentQ = q;
+    $('question').textContent = q;
+    setTime(t || nowHM());
+    resetSave();
+    document.body.classList.remove('has-answer');
+    answerWrap.hidden = true;
+    refusal.hidden = true;
+    thinking.hidden = false;
+    thinking.style.opacity = '0';
+    noteCount.textContent = '— 处旁批';
+    requestAnimationFrame(function(){ thinking.style.opacity = '1'; });
+    setTimeout(function(){
+      thinking.hidden = true;
+      if(!ok){
+        refusal.hidden = false;
+        noteCount.textContent = '0 处旁批';
+        return;
+      }
+      cloneAnswer();
+      answerWrap.hidden = false;
+      document.body.classList.add('has-answer');
+      noteCount.textContent = '1 处旁批';
+      placeDots();
+      if(animate){
+        var lines = answerLines.querySelectorAll('.aline');
+        for(var i=0;i<lines.length;i++){
+          (function(el, idx){
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(3px)';
+            el.style.transition = 'opacity .45s ease, transform .45s ease';
+            setTimeout(function(){
+              el.style.opacity = '1';
+              el.style.transform = 'none';
+            }, 20 + idx * 40);
+          })(lines[i], i);
+        }
+      }
+    }, 500);
+  }
+  function jumpTo12(){
+    var blk = $('p12');
+    if(!blk) return;
+    blk.classList.remove('flash');
+    void blk.offsetWidth;
+    blk.classList.add('flash');
+    var r = reader.getBoundingClientRect();
+    var b = blk.getBoundingClientRect();
+    var scrollable = getComputedStyle(reader).overflowY !== 'visible' && reader.scrollHeight > reader.clientHeight + 2;
+    if(scrollable){
+      reader.scrollTo({top: Math.max(0, reader.scrollTop + b.top - r.top - 28), behavior:'smooth'});
+    }else{
+      window.scrollTo({top: Math.max(0, window.pageYOffset + b.top - 84), behavior:'smooth'});
+    }
+    var alines = document.querySelectorAll('.aline');
+    for(var i=0;i<alines.length;i++) alines[i].classList.remove('active');
+    var al = document.querySelector('.aline[data-line="1"]');
+    if(al) al.classList.add('active');
+    var st = document.querySelector('.snip-status');
+    if(st){
+      st.hidden = false;
+      clearTimeout(st._t);
+      st._t = setTimeout(function(){ st.hidden = true; }, 2600);
+    }
+    clearTimeout(blk._t);
+    blk._t = setTimeout(function(){ blk.classList.remove('flash'); }, 1200);
+  }
+  function emphasizeLine(){
+    var al = document.querySelector('.aline[data-line="1"]');
+    if(!al) return;
+    al.classList.add('emph');
+    clearTimeout(al._t);
+    al._t = setTimeout(function(){ al.classList.remove('emph'); }, 1800);
+    var r = marginScroll.getBoundingClientRect();
+    var ar = al.getBoundingClientRect();
+    if(ar.top < r.top || ar.bottom > r.bottom){
+      marginScroll.scrollTo({top: Math.max(0, marginScroll.scrollTop + ar.top - r.top - 20), behavior:'smooth'});
+    }
+  }
+  function openSnippet(btn){
+    var al = btn.closest('.aline');
+    if(!al) return;
+    var snip = al.querySelector('.snip');
+    if(!snip) return;
+    if(snip.hidden){
+      snip.hidden = false;
+      snip.classList.add('open');
+      requestAnimationFrame(function(){
+        var r = marginScroll.getBoundingClientRect();
+        var sr = snip.getBoundingClientRect();
+        if(sr.bottom > r.bottom - 6){
+          marginScroll.scrollTo({top: Math.max(0, marginScroll.scrollTop + sr.top - r.top - 10), behavior:'smooth'});
+        }
+      });
+    }else{
+      jumpTo12();
+    }
+  }
+
+  answerLines.addEventListener('click', function(e){
+    var cite = e.target.closest('.cite');
+    if(cite){ openSnippet(cite); return; }
+    var jump = e.target.closest('.snip-jump');
+    if(jump){ jumpTo12(); return; }
+    var md = e.target.closest('.mdot');
+    if(md){ jumpTo12(); emphasizeLine(); return; }
+  });
+
+  $('p12').querySelector('.bdot').addEventListener('click', emphasizeLine);
+  $('p12').querySelector('.bdot').addEventListener('mouseenter', function(){
+    var al = document.querySelector('.aline[data-line="1"]');
+    if(al) al.classList.add('hover');
+  });
+  $('p12').querySelector('.bdot').addEventListener('mouseleave', function(){
+    var al = document.querySelector('.aline[data-line="1"]');
+    if(al) al.classList.remove('hover');
+  });
+
+  $('saveBtn').addEventListener('click', function(){
+    saved = !saved;
+    if(saved){
+      $('saveBtn').textContent = '撤销存入';
+      var n = $('saveNote');
+      n.hidden = false;
+      n.textContent = '已作为引用块存入本篇末尾 · ' + nowHM();
+    }else{
+      resetSave();
+    }
+  });
+
+  $('replayBtn').addEventListener('click', function(){
+    ask(currentQ, true, nowHM(), true);
+  });
+
+  $('askForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    var input = $('askInput');
+    var v = input.value.trim();
+    if(!v){ input.focus(); return; }
+    var ok = /jenkins|部署|端口|日志|服务|备份|密码|升级|java|8080/i.test(v);
+    ask(v, ok, nowHM(), true);
+    input.value = '';
+  });
+
+  $('backBtn').addEventListener('click', function(){
+    ask(REAL_Q, true, '21:04', true);
+  });
+
+  var railStatus = $('railStatus');
+  var railTimer;
+  function status(msg){
+    railStatus.textContent = msg;
+    clearTimeout(railTimer);
+    railTimer = setTimeout(function(){ railStatus.textContent = '自托管 · 仅你可见'; }, 3200);
+  }
+  var notes = document.querySelectorAll('.note');
+  for(var n=0;n<notes.length;n++){
+    notes[n].addEventListener('click', function(){
+      status(this.classList.contains('active') ? '当前 · Jenkins 单机版部署操作文档' : '原型 · 仅载入 Jenkins 这一篇');
+    });
+  }
+  var searchInput = $('searchInput');
+  $('searchForm').addEventListener('submit', function(e){
+    e.preventDefault();
+    status('原型未接检索 · 在页内问这一句');
+    searchInput.blur();
+  });
+  document.addEventListener('keydown', function(e){
+    var tag = document.activeElement && document.activeElement.tagName;
+    if(e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA'){
+      e.preventDefault();
+      searchInput.focus();
+    }
+  });
+
+  cloneAnswer();
+  document.body.classList.add('has-answer');
+  placeDots();
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(placeDots);
+  window.addEventListener('resize', function(){ setTimeout(placeDots, 160); });
+
+  (function grain(){
+    var c = $('grain');
+    if(!c || !c.getContext) return;
+    function draw(){
+      if(window.innerWidth <= 760){ c.style.display = 'none'; return; }
+      c.style.display = 'block';
+      var w = window.innerWidth, h = window.innerHeight;
+      c.width = w; c.height = h;
+      var ctx = c.getContext('2d');
+      var img = ctx.createImageData(w, h);
+      var d = img.data;
+      for(var i=0;i<d.length;i+=4){
+        var v = Math.random() * 255;
+        d[i] = v; d[i+1] = v; d[i+2] = v; d[i+3] = Math.random() < 0.55 ? 7 : 3;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    draw();
+    var t;
+    window.addEventListener('resize', function(){ clearTimeout(t); t = setTimeout(draw, 180); });
+  })();
+})();
+</script>
+</body>
+</html>

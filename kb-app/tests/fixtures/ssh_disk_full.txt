@@ -1,0 +1,171 @@
+[root@jumpbox ~]# df -h
+Filesystem      Size  Used Avail Use% Mounted on
+devtmpfs        780M     0  780M   0% /dev
+tmpfs           790M     0  790M   0% /dev/shm
+/dev/vda1        40G   12G   26G  32% /
+[root@jumpbox ~]# ssh root@10.0.3.21
+root@10.0.3.21's password: 
+Harbor#2024
+Last failed login: Tue Nov  4 21:40:11 CST 2026 from 10.0.3.9 on ssh:notty
+Last login: Tue Nov  4 21:41:02 CST 2026 from 10.0.1.5
+[root@10.0.3.21 ~]# uptime
+ 22:14:03 up 41 days,  3:12,  2 users,  load average: 18.42, 17.90, 16.31
+[root@10.0.3.21 ~]# df -h
+Filesystem      Size  Used Avail Use% Mounted on
+devtmpfs        780M     0  780M   0% /dev
+tmpfs           790M     0  790M   0% /dev/shm
+/dev/vda1        40G   12G   26G  32% /
+/dev/vdb1       100G  100G     0 100% /var
+[root@10.0.3.21 ~]# systemctl restart nginx
+Job for nginx.service failed because the control process exited with error code.
+See "systemctl status nginx.service" and "journalctl -xe" for details.
+[root@10.0.3.21 ~]# systemctl status nginx --no-pager
+* nginx.service - The nginx HTTP and reverse proxy server
+   Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled; vendor preset: disabled)
+   Active: failed (Result: exit-code) since Tue 2026-11-04 22:12:03 CST; 1min 20s ago
+  Process: 41213 ExecStartPre=/usr/sbin/nginx -t (code=exited, status=1/FAILURE)
+  Process: 41212 ExecStart=/usr/sbin/nginx (code=exited, status=1/FAILURE)
+
+Nov 04 22:12:02 web-01 nginx[41213]: nginx: [emerg] open() "/var/log/nginx/error.log" failed (28: No space left on device)
+[root@10.0.3.21 ~]# du -sh /var/log/* 2>/dev/null
+0.3G	/var/log/audit/audit.log
+2.5G	/var/log/btmp
+4.6G	/var/log/chrony
+6.8G	/var/log/cron
+9.0G	/var/log/cups
+11.2G	/var/log/dmesg
+13.3G	/var/log/firewalld
+15.5G	/var/log/httpd/access_log
+1.2G	/var/log/httpd/error_log
+3.4G	/var/log/journal
+5.6G	/var/log/kern
+7.7G	/var/log/lastlog
+9.9G	/var/log/maillog
+12.1G	/var/log/messages
+14.3G	/var/log/nginx/access.log
+16.4G	/var/log/nginx/error.log
+2.2G	/var/log/podman
+4.3G	/var/log/rhsm
+6.5G	/var/log/sa
+8.7G	/var/log/secure
+10.8G	/var/log/spooler
+13.0G	/var/log/sssd
+15.2G	/var/log/sysstat
+0.9G	/var/log/tuned
+3.1G	/var/log/wtmp
+5.3G	/var/log/yum.log
+7.4G	/var/log/app/app.log
+9.6G	/var/log/app/gc.log
+11.8G	/var/log/audit/audit.log.1
+13.9G	/var/log/btmp.2
+16.1G	/var/log/chrony.3
+1.9G	/var/log/cron.4
+4.0G	/var/log/cups.5
+6.2G	/var/log/dmesg.6
+8.4G	/var/log/firewalld.7
+10.5G	/var/log/httpd/access_log.8
+12.7G	/var/log/httpd/error_log.9
+14.9G	/var/log/journal.10
+0.6G	/var/log/kern.11
+2.8G	/var/log/lastlog.12
+5.0G	/var/log/maillog.13
+7.1G	/var/log/messages.14
+9.3G	/var/log/nginx/access.log.15
+11.5G	/var/log/nginx/error.log.16
+13.6G	/var/log/podman.17
+15.8G	/var/log/rhsm.18
+1.5G	/var/log/sa.19
+3.7G	/var/log/secure.20
+5.9G	/var/log/spooler.21
+8.1G	/var/log/sssd.22
+10.2G	/var/log/sysstat.23
+12.4G	/var/log/tuned.24
+14.6G	/var/log/wtmp.25
+0.3G	/var/log/yum.log.26
+2.5G	/var/log/app/app.log.27
+4.6G	/var/log/app/gc.log.28
+6.8G	/var/log/audit/audit.log.29
+9.0G	/var/log/btmp.30
+11.2G	/var/log/chrony.31
+13.3G	/var/log/cron.32
+15.5G	/var/log/cups.33
+1.2G	/var/log/dmesg.34
+3.4G	/var/log/firewalld.35
+5.6G	/var/log/httpd/access_log.36
+7.7G	/var/log/httpd/error_log.37
+9.9G	/var/log/journal.38
+12.1G	/var/log/kern.39
+14.3G	/var/log/lastlog.40
+16.4G	/var/log/maillog.41
+2.2G	/var/log/messages.42
+4.3G	/var/log/nginx/access.log.43
+6.5G	/var/log/nginx/error.log.44
+8.7G	/var/log/podman.45
+10.8G	/var/log/rhsm.46
+13.0G	/var/log/sa.47
+15.2G	/var/log/secure.48
+0.9G	/var/log/spooler.49
+3.1G	/var/log/sssd.50
+5.3G	/var/log/sysstat.51
+7.4G	/var/log/tuned.52
+9.6G	/var/log/wtmp.53
+11.8G	/var/log/yum.log.54
+13.9G	/var/log/app/app.log.55
+16.1G	/var/log/app/gc.log.56
+1.9G	/var/log/audit/audit.log.57
+4.0G	/var/log/btmp.58
+6.2G	/var/log/chrony.59
+8.4G	/var/log/cron.60
+10.5G	/var/log/cups.61
+12.7G	/var/log/dmesg.62
+14.9G	/var/log/firewalld.63
+0.6G	/var/log/httpd/access_log.64
+2.8G	/var/log/httpd/error_log.65
+5.0G	/var/log/journal.66
+7.1G	/var/log/kern.67
+9.3G	/var/log/lastlog.68
+11.5G	/var/log/maillog.69
+13.6G	/var/log/messages.70
+15.8G	/var/log/nginx/access.log.71
+1.5G	/var/log/nginx/error.log.72
+3.7G	/var/log/podman.73
+5.9G	/var/log/rhsm.74
+8.1G	/var/log/sa.75
+10.2G	/var/log/secure.76
+12.4G	/var/log/spooler.77
+14.6G	/var/log/sssd.78
+0.3G	/var/log/sysstat.79
+2.5G	/var/log/tuned.80
+4.6G	/var/log/wtmp.81
+6.8G	/var/log/yum.log.82
+9.0G	/var/log/app/app.log.83
+11.2G	/var/log/app/gc.log.84
+13.3G	/var/log/audit/audit.log.85
+15.5G	/var/log/btmp.86
+1.2G	/var/log/chrony.87
+3.4G	/var/log/cron.88
+5.6G	/var/log/cups.89
+7.7G	/var/log/dmesg.90
+9.9G	/var/log/firewalld.91
+12.1G	/var/log/httpd/access_log.92
+[root@10.0.3.21 ~]# ls -lh /var/log/nginx/
+total 12G
+-rw-r--r--. 1 root root 8.4G Nov  4 22:10 access.log
+-rw-r--r--. 1 root root 3.6G Nov  3 00:01 access.log-20261103.gz
+-rw-r--r--. 1 root root 120K Nov  4 22:12 error.log
+[root@10.0.3.21 ~]# dd if=/dev/zero of=/var/tmp/probe bs=1M count=1
+dd: error writing '/var/tmp/probe': No space left on device
+1+0 records in
+0+0 records out
+[root@10.0.3.21 ~]# rm -f /var/log/nginx/access.log-20261103.gz
+[root@10.0.3.21 ~]# df -h /var
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vdb1       100G   96G  4.0G  96% /var
+[root@10.0.3.21 ~]# systemctl restart nginx
+[root@10.0.3.21 ~]# systemctl is-active nginx
+active
+[root@10.0.3.21 ~]# exit
+logout
+Connection to 10.0.3.21 closed.
+[root@jumpbox ~]# echo fixed
+fixed

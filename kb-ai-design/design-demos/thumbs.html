@@ -1,0 +1,145 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>问 AI · 六方向缩略图</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#22211f;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:28px}
+.grid{display:grid;grid-template-columns:repeat(3,480px);gap:22px;justify-content:center}
+.wrap{width:480px}
+.cap{color:#b9b3aa;font-size:11px;letter-spacing:.04em;margin:7px 0 0;display:flex;justify-content:space-between}
+.cap b{color:#f2ede4;font-weight:600}
+.cell{width:480px;height:300px;overflow:hidden;position:relative}
+.serif{font-family:"Songti SC","Noto Serif SC",Georgia,serif}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+/* A1 旁批 · 纸 */
+.a1{background:#faf5e9;color:#23201b;padding:16px 18px;display:flex;gap:14px}
+.a1 .body{width:270px;border-right:1px solid #d8cfbe;padding-right:12px}
+.a1 h2{font-family:"Songti SC",serif;font-size:17px;font-weight:600;color:#1b1916}
+.a1 .meta{font-size:8.5px;color:#8b8172;margin:3px 0 8px}
+.a1 p{font-family:"Songti SC",serif;font-size:9.5px;line-height:1.85;color:#3b352d;margin-bottom:5px}
+.a1 .side{width:150px;font-family:"Songti SC",serif;font-size:9px;line-height:1.8;color:#4a443a}
+.a1 .q{color:#8b8172;font-size:8px;letter-spacing:.06em;margin-bottom:6px}
+.a1 sup{color:#b4342a;font-size:8px}
+.a1 .rule{height:1px;background:#b4342a;width:26px;margin:7px 0}
+/* A2 证据表 */
+.a2{background:#fff;color:#111;padding:16px 18px;display:flex;flex-direction:column}
+.a2 .top{display:flex;justify-content:space-between;font-size:8px;letter-spacing:.14em;text-transform:uppercase;color:#111;border-bottom:1.5px solid #111;padding-bottom:5px}
+.a2 .q{font-size:12px;font-weight:600;margin:9px 0 8px;line-height:1.4}
+.a2 .rows{display:grid;grid-template-columns:96px 1fr;gap:0;flex:1}
+.a2 .num{font-family:ui-monospace,monospace;font-size:9px;color:#111;border-top:1px solid #ddd;padding-top:6px;line-height:1.5}
+.a2 .num em{font-style:normal;color:#b4342a}
+.a2 .chain{font-size:9px;line-height:1.65;border-top:1px solid #ddd;padding-top:6px;color:#222}
+.a2 .foot{border-top:1.5px solid #111;margin-top:8px;padding-top:5px;font-family:ui-monospace,monospace;font-size:8px;letter-spacing:.02em;display:flex;gap:14px;color:#111}
+/* B1 Stripe 答页 */
+.b1{background:#fff;color:#1a1a1a;display:flex}
+.b1 .toc{width:104px;border-right:1px solid #e6e6e6;padding:12px 10px;font-size:8px;color:#6b6b6b;line-height:1.9;background:#fbfbfa}
+.b1 .toc b{display:block;font-size:8px;color:#111;margin-bottom:5px}
+.b1 .toc .on{color:#1c4f8a;font-weight:600}
+.b1 .main{flex:1;padding:12px 16px}
+.b1 .tools{display:flex;gap:10px;font-size:7.5px;color:#1c4f8a;border-bottom:1px solid #eee;padding-bottom:5px;margin-bottom:8px}
+.b1 h2{font-size:14px;font-weight:650;letter-spacing:-.01em}
+.b1 .qrow{font-size:8px;color:#777;margin:3px 0 9px}
+.b1 .ans{font-size:9.5px;line-height:1.75;color:#232323}
+.b1 .cite{color:#1c4f8a;font-size:7.5px;vertical-align:super;font-weight:600}
+.b1 .card{border:1px solid #e8e8e8;border-radius:5px;padding:6px 7px;margin-top:7px;font-family:ui-monospace,monospace;font-size:7.5px;line-height:1.6;color:#444;background:#fcfcfc}
+.b1 .chips{display:flex;gap:5px;margin-top:8px}
+.b1 .chip{border:1px solid #dfe3e8;border-radius:999px;padding:2px 7px;font-size:7.5px;color:#41505f}
+/* B2 Linear 深黑工具 */
+.b2{background:#0d0d0f;color:#e8e8ea;display:flex;position:relative;padding:14px 16px;gap:12px}
+.b2 .read{width:250px;color:#9a9aa0;font-size:9px;line-height:1.75}
+.b2 .read h3{color:#f2f2f4;font-size:12px;margin-bottom:6px;font-weight:600}
+.b2 .panel{position:absolute;right:12px;top:26px;width:196px;background:#16161a;border:1px solid #2a2a31;border-radius:8px;padding:9px 10px;box-shadow:0 20px 40px rgba(0,0,0,.6)}
+.b2 .chiprow{display:flex;gap:4px;font-size:7px;color:#8f8f99;margin-bottom:7px}
+.b2 .ctx{border:1px solid #2f2f38;border-radius:4px;padding:1px 5px}
+.b2 .a{font-size:8.5px;line-height:1.65;color:#dcdce2}
+.b2 .a i{font-style:normal;color:#59d2c4}
+.b2 .foot{margin-top:7px;border-top:1px solid #24242b;padding-top:6px;font-family:ui-monospace,monospace;font-size:6.5px;color:#6e6e78;display:flex;justify-content:space-between}
+.b2 .kbd{border:1px solid #2f2f38;border-radius:3px;padding:0 3px;color:#9a9aa4}
+/* C1 画廊 */
+.c1{background:#0a0a0b;color:#e9e6e1;position:relative;padding:26px 40px;display:flex;flex-direction:column;justify-content:center}
+.c1 .q{font-size:7.5px;letter-spacing:.18em;color:#8a857c;text-transform:uppercase;margin-bottom:10px}
+.c1 h2{font-family:"Songti SC",serif;font-size:20px;font-weight:400;line-height:1.35;letter-spacing:.01em}
+.c1 .ans{font-size:9px;line-height:1.85;color:#bdb8b0;margin-top:10px;width:330px}
+.c1 .sign{display:flex;justify-content:space-between;margin-top:16px;padding-top:8px;border-top:1px solid #232323;font-family:ui-monospace,monospace;font-size:7px;color:#7d786f;letter-spacing:.04em}
+.c1 .nav{position:absolute;bottom:10px;left:40px;right:40px;display:flex;justify-content:space-between;font-family:ui-monospace,monospace;font-size:7px;color:#5f5b55}
+.c1 .dot{color:#c9a227}
+/* C2 服部错位 */
+.c2{background:#f3efe6;color:#1a1a1a;position:relative;padding:16px 18px;overflow:hidden}
+.c2 .v{position:absolute;left:12px;top:16px;writing-mode:vertical-rl;font-size:9px;letter-spacing:.3em;color:#7a6f5c}
+.c2 .main{margin-left:34px}
+.c2 h2{font-size:15px;font-weight:800;letter-spacing:-.03em;line-height:1.2}
+.c2 .ans{font-size:9px;line-height:1.7;margin-top:8px;width:290px}
+.c2 .blk{position:absolute;right:-6px;top:96px;width:180px;background:#1f3a2e;color:#eef1e9;font-family:ui-monospace,monospace;font-size:7.5px;line-height:1.7;padding:8px 10px;transform:rotate(-1.2deg)}
+.c2 .blk2{position:absolute;right:34px;top:196px;width:150px;background:#e9e2d2;font-size:7.5px;padding:6px 8px;transform:rotate(.6deg)}
+.c2 .tag{position:absolute;right:10px;bottom:8px;font-size:7px;letter-spacing:.2em;color:#8a7f6a}
+</style></head><body>
+<div class="grid">
+
+  <div class="wrap"><div class="cell a1">
+    <div class="body">
+      <h2>Jenkins 单机版部署操作文档</h2>
+      <div class="meta">未分类 · 移动 · 2026-12-05 17:34 · 1.5 万字</div>
+      <p>文档说明：本文面向在一台 Linux 服务器上部署 Jenkins 的运维人员，采用 Jenkins 官方 Linux 软件源安装方式（LTS 稳定线），由系统包管理器完成安装、升级和 systemd 服务托管。<sup>1</sup></p>
+      <p>Jenkins 的部署形态分为两种：安装包方式（本文采用），通过 apt/dnf 安装 jenkins 包，自动创建 jenkins 用户、注册 systemd 服务、设置 JENKINS_HOME，升级由包管理器完成，适合生产环境。<sup>2</sup></p>
+      <p>文档不锁定具体 Jenkins 版本号，安装时默认获取 -stable 源中最新的 LTS 版本。</p>
+    </div>
+    <div class="side">
+      <div class="q">问 · 旁批</div>
+      部署过程中应注意：先看服务状态，再取初始管理员密码，最后确认数据目录与端口占用。<sup>1</sup>
+      <div class="rule"></div>
+      手工备份要先停服务，打包 /var/lib/jenkins；升级只走包管理器。<sup>2</sup>
+    </div>
+  </div><div class="cap"><span><b>A1</b> 旁批 · 原研哉</span><span>纸 / 宋体 / 朱红</span></div></div>
+
+  <div class="wrap"><div class="cell a2">
+    <div class="top"><span>ops-kb · 问 AI</span><span>03 / 2026-12-05</span></div>
+    <div class="q">Jenkins 部署过程中应该注意哪些问题</div>
+    <div class="rows">
+      <div class="num"><em>①</em> Jenkins 单机版部署操作文档<br>1,142 字 · 段 12–14<br><br><em>②</em> LLM<br>1,059 字 · 段 03</div>
+      <div class="chain">部署后先看服务状态，再启动/停止/重启；实时日志用 journalctl -u jenkins -f；初始管理员密码在 secrets/initialAdminPassword；数据目录 /var/lib/jenkins；端口占用用 ss -ltnp | grep 8080；改端口或监听地址走 systemctl edit；手工备份先停服务再打包；升级只用包管理器。</div>
+    </div>
+    <div class="foot"><span>发送 2,458 字</span><span>脱敏 9 处</span><span>今日 4/200</span></div>
+  </div><div class="cap"><span><b>A2</b> 证据表 · Vignelli</span><span>网格 / 等宽 / 黑红</span></div></div>
+
+  <div class="wrap"><div class="cell b1">
+    <div class="toc"><b>本页大纲</b>文档说明<br>部署架构<br><span class="on">部署过程注意</span><br>安装包安装<br>WAR 包方式<br>附录 · 参考链接</div>
+    <div class="main">
+      <div class="tools"><span>✦ 针对本页提问</span><span>复制为 Markdown</span><span>回到笔记</span></div>
+      <h2>Jenkins 部署过程中应该注意哪些问题</h2>
+      <div class="qrow">据《Jenkins 单机版部署操作文档》《LLM》两篇 · 发送 2,458 字</div>
+      <div class="ans">部署后先确认服务状态，再取初始管理员密码<sup class="cite">1</sup>；数据目录固定在 /var/lib/jenkins，端口占用要单独查一次<sup class="cite">1</sup>；手工备份必须先停服务再打包，升级只走包管理器<sup class="cite">2</sup>。<span class="cite">[1] 展开原文</span></div>
+      <div class="card">▾ Jenkins 单机版部署操作文档 · 段 12 · 1,142 字<br>| 目的 | 命令 |<br>| 查看服务状态 | sudo systemctl status jenkins |</div>
+      <div class="chips"><span class="chip">备份怎么做</span><span class="chip">端口改成 8081</span><span class="chip">存成笔记</span></div>
+    </div>
+  </div><div class="cap"><span><b>B1</b> 答页 · Stripe Docs</span><span>白 / 墨蓝 / 行内上标</span></div></div>
+
+  <div class="wrap"><div class="cell b2">
+    <div class="read">
+      <h3>Jenkins 单机版部署操作文档</h3>
+      文档说明：本文面向在一台 Linux 服务器上部署 Jenkins 的运维人员，采用 Jenkins 官方 Linux 软件源安装方式（LTS 稳定线），由系统包管理器完成安装、升级和 systemd 服务托管。
+    </div>
+    <div class="panel">
+      <div class="chiprow"><span class="ctx">本页 1.5 万字</span><span class="ctx">选中 2 段</span></div>
+      <div class="a">部署后先看服务状态，再取初始管理员密码；数据目录 /var/lib/jenkins，端口占用单查 <i>①</i>；备份先停服务，升级走包管理器 <i>②</i></div>
+      <div class="foot"><span>2,458 字 · 脱敏 9 · 4/200</span><span class="kbd">⌘J</span></div>
+    </div>
+  </div><div class="cap"><span><b>B2</b> 手边工具 · Linear</span><span>深黑 / 1px / 上下文 chip</span></div></div>
+
+  <div class="wrap"><div class="cell c1">
+    <div class="q">问 03 · 2026-12-05 21:04</div>
+    <h2>Jenkins 部署过程中<br>应该注意哪些问题</h2>
+    <div class="ans">部署后先确认服务状态，再取初始管理员密码；数据目录固定在 /var/lib/jenkins；端口占用单独查一次；手工备份要先停服务再打包，升级只走包管理器。</div>
+    <div class="sign"><span>据《Jenkins 单机版部署操作文档》段 12 · 1,142 字</span><span class="dot">●</span><span>据《LLM》段 03 · 1,059 字</span></div>
+    <div class="nav"><span>← 上一问</span><span>发送 2,458 字 · 脱敏 9 处</span><span>追问 →</span></div>
+  </div><div class="cap"><span><b>C1</b> 展签 · Gallery Dark</span><span>深黑 / 细体 / 展签小字</span></div></div>
+
+  <div class="wrap"><div class="cell c2">
+    <div class="v">依 笔 记 而 答</div>
+    <div class="main">
+      <h2>Jenkins 部署<br>应注意什么</h2>
+      <div class="ans">部署后先确认服务状态，再取初始管理员密码；数据目录固定在 /var/lib/jenkins，端口占用单独查；手工备份先停服务后打包，升级只走包管理器。</div>
+    </div>
+    <div class="blk">▌据 一<br>| 查看服务状态 | systemctl status jenkins |<br>| 实时日志 | journalctl -u jenkins -f |<br>| 管理员密码 | cat secrets/initialAdminPassword |</div>
+    <div class="blk2">▌据 二 · LLM 段 03<br>备份与升级的边界条件</div>
+    <div class="tag">错 位 一 点</div>
+  </div><div class="cap"><span><b>C2</b> 错位 · 服部一成</span><span>纸 / 错行 / 竖标</span></div></div>
+
+</div></body></html>

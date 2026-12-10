@@ -1,0 +1,1287 @@
+<!doctype html>
+<html lang="zh-CN" data-view="read">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>案卷 · Jenkins 部署诊断</title>
+<style>
+:root{
+  --paper:#FAF4E6;
+  --ink:#1F1B16;
+  --red:#B4342A;
+  --green:#6B7263;
+  --rule:rgba(31,27,22,.16);
+  --rule-soft:rgba(31,27,22,.09);
+  --faint:rgba(31,27,22,.56);
+  --serif:"Noto Serif CJK SC",serif;
+  --sans:"Noto Sans CJK SC",system-ui,sans-serif;
+  --mono:"Noto Sans Mono CJK SC",monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.75;
+  background-color:#FAF4E6;
+  background-image:radial-gradient(120% 80% at 18% 0%,#FCF8EC 0%,#FAF4E6 52%,#F5EDDB 100%);
+  overflow:hidden;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.5;
+  background-image:radial-gradient(rgba(31,27,22,.075) .55px,transparent .85px);
+  background-size:5px 5px;
+}
+button{font-family:inherit;color:inherit}
+[hidden]{display:none!important}
+::selection{background:rgba(180,52,42,.16)}
+.app{position:relative;z-index:1;height:100vh;height:100dvh;display:flex;flex-direction:column}
+.ico{width:15px;height:15px;flex:none;stroke:currentColor;fill:none;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* ── head ───────────────────────────────────────────── */
+.top{
+  flex:0 0 auto;display:flex;align-items:center;gap:20px;min-height:56px;
+  padding:0 22px;border-bottom:1px solid var(--rule);
+  background:rgba(250,244,230,.86);backdrop-filter:blur(3px);
+}
+.brand{display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;cursor:pointer;min-width:0}
+.seal{
+  width:24px;height:24px;flex:none;border:1px solid var(--red);color:var(--red);
+  display:grid;place-items:center;font-family:var(--serif);font-size:12.5px;line-height:1;
+  letter-spacing:0;padding:0;
+}
+.brand-word{font-family:var(--serif);font-size:19px;letter-spacing:.14em;white-space:nowrap}
+.brand-meta{font-family:var(--mono);font-size:12.5px;color:var(--green);letter-spacing:.02em;white-space:nowrap}
+.modes{display:none;align-items:center;gap:2px;flex:1 1 auto;min-width:0}
+html[data-view="work"] .modes{display:flex}
+.mode{
+  position:relative;background:none;border:0;padding:8px 12px 9px;cursor:pointer;
+  font-family:var(--serif);font-size:15px;letter-spacing:.04em;color:var(--faint);white-space:nowrap;
+}
+.mode::after{content:"";position:absolute;left:12px;right:12px;bottom:3px;height:1px;background:transparent}
+.mode:hover{color:var(--ink)}
+.mode.active{color:var(--ink);font-weight:600}
+.mode.active::after{background:var(--red);height:2px;bottom:2px}
+.topact{display:flex;align-items:center;gap:14px;margin-left:auto}
+.quota{font-family:var(--mono);font-size:12.5px;color:var(--green);white-space:nowrap}
+.quota b{color:var(--ink);font-weight:600}
+.btn-ghost{
+  display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(31,27,22,.32);
+  background:transparent;color:var(--ink);padding:6px 12px;font-size:14px;line-height:1.4;
+  letter-spacing:.02em;cursor:pointer;white-space:nowrap;
+}
+.btn-ghost:hover{border-color:var(--ink);background:rgba(31,27,22,.04)}
+kbd{font-family:var(--mono);font-size:11.5px;color:var(--green);border:1px solid var(--rule);padding:0 4px;line-height:1.5}
+.read-only{display:inline-flex}
+.work-only{display:none}
+html[data-view="read"] .work-only{display:none!important}
+html[data-view="work"] .read-only{display:none!important}
+html[data-view="work"] .work-only{display:inline-flex}
+.only-mobile{display:none!important}
+
+/* ── screens ────────────────────────────────────────── */
+.screen{flex:1 1 auto;min-height:0;display:none}
+html[data-view="read"] .screen.read{display:grid}
+html[data-view="work"] .screen.work{display:grid}
+
+/* ── read: notes ────────────────────────────────────── */
+.read{grid-template-columns:236px minmax(0,1fr);height:100%}
+.notes{
+  min-height:0;overflow:auto;border-right:1px solid var(--rule);
+  background:rgba(31,27,22,.018);padding:0 0 26px;
+}
+.notes-head{display:flex;align-items:baseline;justify-content:space-between;padding:19px 18px 11px}
+.notes-head .k{font-family:var(--mono);font-size:12.5px;letter-spacing:.16em;color:var(--green)}
+.notes-head b{font-family:var(--serif);font-size:17px;font-weight:600;margin-left:3px;color:var(--ink)}
+.notes-head .s{font-family:var(--mono);font-size:12px;color:var(--faint)}
+.note{
+  display:block;width:100%;text-align:left;background:none;border:0;border-left:2px solid transparent;
+  padding:8px 18px;font-family:var(--serif);font-size:15px;line-height:1.6;color:rgba(31,27,22,.78);
+  cursor:pointer;
+}
+.note:hover{color:var(--ink);background:rgba(31,27,22,.03)}
+.note.active{color:var(--ink);border-left-color:var(--red);background:linear-gradient(90deg,rgba(180,52,42,.055),rgba(180,52,42,0))}
+.notes-foot{
+  margin:18px 18px 0;padding-top:12px;border-top:1px solid var(--rule);
+  font-family:var(--mono);font-size:12px;color:var(--green);line-height:1.8;
+}
+.read-scroll{min-width:0;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) 300px;align-items:start}
+.reader{min-width:0}
+.doc{max-width:684px;margin:0 auto;padding:30px 40px 96px}
+.crumb{display:flex;gap:8px;align-items:center;font-family:var(--mono);font-size:12.5px;color:var(--green);letter-spacing:.04em}
+.crumb .sl{color:rgba(31,27,22,.3)}
+.title{font-family:var(--serif);font-size:30px;line-height:1.35;font-weight:600;letter-spacing:.01em;margin:12px 0 12px}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:9px;font-family:var(--mono);font-size:12.5px;color:var(--faint);line-height:1.7}
+.meta .sep{width:12px;height:1px;background:var(--rule);display:inline-block}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin:18px 0 4px;padding-bottom:16px;border-bottom:1px solid var(--rule)}
+.ask{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:var(--ink);color:#FBF5E8;padding:7px 13px;font-size:14px;cursor:pointer;letter-spacing:.03em}
+.ask:hover{background:#2B251E}
+.tlink{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:2px 0;font-size:14px;color:var(--faint);cursor:pointer}
+.tlink:hover{color:var(--ink)}
+.dotsep{color:rgba(31,27,22,.3)}
+.blk{position:relative;padding-left:40px;margin:28px 0}
+.blk .marg{position:absolute;left:0;top:5px;font-family:var(--mono);font-size:12px;color:var(--green);letter-spacing:.06em}
+.blk h2{font-family:var(--serif);font-size:19px;line-height:1.5;font-weight:600;margin:0 0 9px}
+.doc p{font-family:var(--serif);font-size:16px;line-height:1.95;margin:0 0 12px}
+.doc code,.cmds code{font-family:var(--mono);font-size:14.5px;background:rgba(31,27,22,.05);padding:1px 5px;border-radius:1px;overflow-wrap:anywhere}
+.forms{margin:10px 0 0;padding:0}
+.forms>div{padding:11px 0;border-top:1px solid var(--rule-soft)}
+.forms dt{font-family:var(--serif);font-size:15.5px;font-weight:600;margin-bottom:3px}
+.forms dd{margin:0;font-family:var(--serif);font-size:15.5px;line-height:1.9;color:rgba(31,27,22,.8)}
+.gap{display:flex;align-items:center;gap:12px;margin:30px 0;padding-left:40px;font-family:var(--mono);font-size:12px;color:var(--faint);letter-spacing:.18em}
+.gap::before,.gap::after{content:"";height:1px;background:var(--rule-soft);flex:1}
+.tw{overflow-x:auto;margin-top:6px}
+.cmds{width:100%;border-collapse:collapse;font-size:15px}
+.cmds th{font-family:var(--mono);font-size:12px;font-weight:400;letter-spacing:.14em;color:var(--green);text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule)}
+.cmds td{padding:9px 10px;border-bottom:1px solid var(--rule-soft);font-family:var(--serif);font-size:15px;vertical-align:top}
+.cmds td:first-child{white-space:nowrap;color:rgba(31,27,22,.75)}
+.cmds tr:last-child td{border-bottom:0}
+.xref{padding-top:16px;border-top:1px solid var(--rule)}
+.xref .xk{font-family:var(--mono);font-size:14px;letter-spacing:.1em;color:var(--green);line-height:1.8;margin-bottom:4px}
+.xref p{font-size:15px;line-height:1.9}
+.hl{animation:hl 1.6s ease}
+@keyframes hl{0%{background:rgba(180,52,42,.15)}100%{background:transparent}}
+
+/* ── read: marginal panel (no container) ────────────── */
+.margin-panel{
+  position:sticky;top:0;align-self:start;max-height:100vh;max-height:100dvh;overflow:auto;
+  padding:28px 24px 38px 22px;border-left:1px solid var(--rule);min-width:0;
+}
+.p-kicker{display:flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--green)}
+.p-kicker::before{content:"";width:14px;height:1px;background:var(--red);flex:none}
+.p-q{font-family:var(--serif);font-size:19px;line-height:1.65;font-weight:600;margin:9px 0 10px;letter-spacing:.01em}
+.p-lead{font-family:var(--serif);font-size:15px;line-height:1.86;margin:0 0 4px;color:rgba(31,27,22,.88)}
+.p-lead .num{font-family:var(--mono);font-size:14px}
+.ev{padding:11px 0 9px;border-top:1px solid var(--rule)}
+.ev-top{display:flex;align-items:baseline;gap:7px}
+.ev-no{font-family:var(--mono);font-size:12px;color:var(--red)}
+.ev-t{font-family:var(--serif);font-size:15px;font-weight:600;line-height:1.55;min-width:0}
+.ev-m{font-family:var(--mono);font-size:13px;color:var(--green);margin-top:2px;line-height:1.7}
+.ev-x{font-family:var(--serif);font-size:14.5px;line-height:1.8;color:rgba(31,27,22,.72);margin:6px 0 5px}
+.ev-go{display:inline-flex;align-items:center;gap:5px;border:0;background:none;padding:2px 0;font-family:var(--sans);font-size:13px;color:var(--green);cursor:pointer;letter-spacing:.03em}
+.ev-go:hover{color:var(--red)}
+.p-foot{padding-top:14px;border-top:1px solid var(--rule);margin-top:6px}
+.p-count{font-family:var(--mono);font-size:12px;color:var(--green);line-height:1.9}
+.p-open{
+  margin-top:12px;width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  border:1px solid rgba(31,27,22,.34);background:rgba(31,27,22,.035);padding:9px 12px;
+  font-family:var(--serif);font-size:15px;letter-spacing:.04em;cursor:pointer;
+}
+.p-open:hover{background:var(--ink);color:#FBF5E8;border-color:var(--ink)}
+.p-note{margin-top:10px;font-size:12.5px;line-height:1.8;color:var(--green)}
+
+/* ── work: columns ──────────────────────────────────── */
+.work{grid-template-columns:240px minmax(0,1fr) 300px;height:100%}
+.hist{min-height:0;overflow:auto;border-right:1px solid var(--rule);padding:16px 0 26px;background:rgba(31,27,22,.018)}
+.hist-head{display:flex;align-items:center;justify-content:space-between;padding:0 16px 12px}
+.hist-head .k{font-family:var(--mono);font-size:12px;letter-spacing:.16em;color:var(--green)}
+.newchat{
+  display:flex;align-items:center;justify-content:center;gap:8px;width:calc(100% - 32px);margin:0 16px 18px;
+  border:1px solid rgba(31,27,22,.32);background:transparent;padding:8px 10px;font-size:14px;
+  font-family:var(--serif);letter-spacing:.06em;cursor:pointer;
+}
+.newchat:hover{border-color:var(--ink);background:rgba(31,27,22,.04)}
+.hgroup{padding:0 0 8px}
+.hlabel{display:flex;align-items:center;gap:8px;padding:8px 16px 4px;font-family:var(--mono);font-size:11.8px;letter-spacing:.14em;color:var(--green)}
+.hlabel::after{content:"";height:1px;background:var(--rule-soft);flex:1}
+.hitem{
+  position:relative;display:block;width:100%;text-align:left;background:none;border:0;
+  border-left:2px solid transparent;padding:7px 16px 8px;cursor:pointer;color:rgba(31,27,22,.8);
+}
+.hitem:hover{background:rgba(31,27,22,.03);color:var(--ink)}
+.hitem.active{border-left-color:var(--red);background:linear-gradient(90deg,rgba(180,52,42,.06),rgba(180,52,42,0));color:var(--ink)}
+.hitem .ht{display:block;font-family:var(--serif);font-size:14.5px;line-height:1.6}
+.hitem .hm{display:block;margin-top:1px;font-family:var(--mono);font-size:11.5px;color:var(--green);letter-spacing:.02em}
+.hitem.active .hm{color:var(--red)}
+.hfoot{margin:16px 16px 0;padding-top:12px;border-top:1px solid var(--rule);font-family:var(--mono);font-size:11.8px;line-height:1.85;color:var(--green)}
+
+/* ── work: stage / thread ───────────────────────────── */
+.stage{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%}
+.thread{flex:1 1 auto;min-height:0;overflow:auto;padding:26px 36px 8px;scroll-behavior:auto}
+.thread-head{padding:0 0 20px 68px;position:relative}
+.thread-head .tk{font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--green)}
+.thread-head h1{font-family:var(--serif);font-size:23px;line-height:1.45;font-weight:600;margin:6px 0 5px;letter-spacing:.01em}
+.thread-head .tm{font-family:var(--mono);font-size:12px;color:var(--faint);line-height:1.8}
+.turn{position:relative;padding-left:68px;padding-bottom:26px}
+.turn::before{content:"";position:absolute;left:6px;top:15px;bottom:-4px;width:1px;background:var(--rule)}
+.turn:last-of-type::before{display:none}
+.turn>.dot{position:absolute;left:1.5px;top:11px;width:10px;height:10px;border-radius:50%;background:var(--paper);border:1.4px solid var(--red)}
+.turn>.dot.user{border-color:var(--green);background:var(--green)}
+.railnote{position:absolute;left:20px;top:6px;width:42px;font-family:var(--mono);font-size:11.5px;line-height:1.6;color:var(--green);letter-spacing:.02em}
+.railnote b{display:block;font-family:var(--serif);font-size:12.5px;font-weight:600;color:var(--red);letter-spacing:.04em}
+.railnote.user b{color:var(--green)}
+.railnote span{display:block;color:rgba(31,27,22,.45);font-size:11px}
+.q{font-family:var(--serif);font-size:21px;line-height:1.55;font-weight:600;margin:0 0 4px;letter-spacing:.01em}
+.qmeta{font-family:var(--mono);font-size:11.8px;color:var(--green);line-height:1.8;margin-bottom:14px}
+.lead{font-family:var(--serif);font-size:16px;line-height:1.95;margin:0 0 14px;color:rgba(31,27,22,.92)}
+.lead em{font-style:normal;border-bottom:1px solid rgba(180,52,42,.35)}
+.lead code{font-family:var(--mono);font-size:14.5px;background:rgba(31,27,22,.05);padding:1px 4px}
+.firstjudge{display:flex;gap:10px;align-items:flex-start;margin:0 0 18px;padding:9px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.firstjudge .lab{flex:none;font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--red);padding-top:2px}
+.firstjudge p{margin:0;font-family:var(--serif);font-size:15px;line-height:1.85;color:rgba(31,27,22,.85)}
+
+/* steps */
+.steps{margin:4px 0 6px;padding-left:20px;border-left:1px solid rgba(31,27,22,.22)}
+.step{position:relative;padding:15px 0 8px;border-top:1px solid var(--rule)}
+.step:first-child{border-top:0;padding-top:6px}
+.step>.sdot{position:absolute;left:-24px;top:16px;width:7px;height:7px;border-radius:50%;background:var(--red)}
+.step:first-child>.sdot{top:13px}
+.step-h{display:flex;align-items:baseline;gap:10px;margin-bottom:2px}
+.step-no{font-family:var(--serif);font-size:15px;color:var(--red);letter-spacing:.1em;flex:none}
+.step-h h3{font-family:var(--serif);font-size:17px;line-height:1.6;font-weight:600;margin:0}
+.tags{display:flex;flex-wrap:wrap;gap:7px;margin:5px 0 9px}
+.tag{
+  display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rule);padding:1px 7px;
+  font-family:var(--mono);font-size:11.5px;line-height:1.7;letter-spacing:.02em;color:var(--green);
+}
+.tag.risk{color:var(--red);border-color:rgba(180,52,42,.38)}
+.tag.low{color:var(--green);border-color:rgba(107,114,99,.4)}
+.tag::before{content:"";width:4px;height:4px;background:currentColor;border-radius:50%;flex:none}
+.cmd{
+  margin:8px 0;padding:8px 12px;background:rgba(31,27,22,.05);
+  border-left:2px solid rgba(31,27,22,.28);font-family:var(--mono);font-size:14.5px;line-height:1.75;
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.cmd .pfx{color:var(--green);user-select:none}
+.aim{font-family:var(--serif);font-size:15px;line-height:1.9;color:rgba(31,27,22,.84);margin:4px 0 0}
+.aim b{font-family:var(--mono);font-size:11.5px;font-weight:400;letter-spacing:.1em;color:var(--green);margin-right:6px}
+.judge-btn{display:inline-flex;align-items:center;gap:7px;margin:6px 0 0;padding:3px 0;border:0;background:none;color:var(--green);font-family:var(--sans);font-size:13px;letter-spacing:.04em;cursor:pointer}
+.judge-btn:hover{color:var(--ink)}
+.judge-btn .chev{transition:transform .18s ease}
+.judge-btn[aria-expanded="true"]{color:var(--red)}
+.judge-btn[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.judge{margin:9px 0 4px 6px;padding:9px 12px 9px 14px;border-left:1px solid rgba(180,52,42,.4);background:rgba(31,27,22,.028);font-family:var(--serif);font-size:14.5px;line-height:1.85;color:rgba(31,27,22,.82)}
+.jrow{display:grid;grid-template-columns:168px minmax(0,1fr);gap:10px;padding:2px 0}
+.jrow b{font-weight:600;color:rgba(31,27,22,.9);font-size:14.5px}
+.jrow span{color:rgba(31,27,22,.75)}
+.jnote{margin:6px 0 0;font-family:var(--mono);font-size:13px;color:var(--green);line-height:1.7}
+
+/* ops */
+.ops{display:flex;flex-wrap:wrap;gap:2px 20px;margin-top:18px;padding:9px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.op{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:3px 0;font-size:13.5px;letter-spacing:.02em;color:rgba(31,27,22,.72);cursor:pointer}
+.op:hover{color:var(--red)}
+.op-status{flex-basis:100%;font-family:var(--mono);font-size:11.5px;color:var(--green);line-height:1.8;min-height:0}
+
+/* second turn */
+.paste{margin:0 0 6px;padding:10px 13px;background:rgba(31,27,22,.055);border-left:2px solid rgba(180,52,42,.55);font-family:var(--mono);font-size:14.5px;line-height:1.8;overflow-wrap:anywhere}
+.paste .k{color:var(--green)}
+.paste-note{font-family:var(--serif);font-size:14.5px;line-height:1.8;color:var(--green);margin:0}
+.verdict{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:14px 0 4px;padding:11px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.vk{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;color:var(--green);margin-bottom:3px}
+.vcol ul{list-style:none;margin:0;padding:0}
+.vcol li{position:relative;padding-left:12px;font-family:var(--serif);font-size:14.8px;line-height:1.8;color:rgba(31,27,22,.84)}
+.vcol li::before{content:"";position:absolute;left:0;top:.78em;width:6px;height:1px;background:var(--green)}
+.vcol.open .vk{color:var(--red)}
+.vcol.open li::before{background:var(--red);width:4px;height:4px;border-radius:50%;top:.68em}
+.nextlabel{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;color:var(--green);margin:16px 0 2px}
+.nextcmd{margin:6px 0 0;padding:11px 13px;border:1px solid rgba(31,27,22,.22);border-left:2px solid var(--red);background:rgba(255,255,255,.28)}
+.nextcmd .cmd{margin:0 0 6px;background:none;border-left:0;padding:0}
+.nextcmd .tags{margin:2px 0 6px}
+.nextcmd .aim{margin:0}
+
+/* timeline */
+.diagline{margin:2px 0 0;position:relative}
+.dl-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid var(--rule)}
+.dl-head h3{font-family:var(--serif);font-size:16.5px;font-weight:600;margin:0}
+.dl-head .stage-no{font-family:var(--mono);font-size:11.5px;color:var(--red);letter-spacing:.06em}
+.dl{position:relative;margin:14px 0 0;padding-left:22px}
+.dl::before{content:"";position:absolute;left:4px;top:8px;bottom:14px;width:1px;background:var(--rule)}
+.dlrow{position:relative;padding:0 0 14px}
+.dlrow::before{content:"";position:absolute;left:-21.5px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--paper);border:1px solid var(--green)}
+.dlrow.now::before{border-color:var(--red);background:var(--red)}
+.dlrow .dlk{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--green);margin-right:9px;vertical-align:1px}
+.dlrow.now .dlk{color:var(--red)}
+.dlrow p{margin:1px 0 0;font-family:var(--serif);font-size:14.8px;line-height:1.85;color:rgba(31,27,22,.86)}
+.dlrow p code{font-family:var(--mono);font-size:13.8px;background:rgba(31,27,22,.05);padding:0 4px}
+.dlrow .t{float:right;font-family:var(--mono);font-size:10.8px;color:rgba(31,27,22,.42);margin-left:10px;line-height:2.2}
+.dlfoot{margin-top:2px;font-family:var(--mono);font-size:11.5px;color:var(--green)}
+
+/* archive */
+.archive{flex:1 1 auto;min-height:0;overflow:auto;padding:34px 36px}
+.arc-k{font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--green)}
+.archive h2{font-family:var(--serif);font-size:24px;line-height:1.5;font-weight:600;margin:8px 0 8px}
+.arc-m{font-family:var(--mono);font-size:12px;color:var(--faint);line-height:1.9;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+.arc-q{margin:18px 0 0;padding-left:14px;border-left:1px solid var(--rule);font-family:var(--serif);font-size:16px;line-height:1.9;color:rgba(31,27,22,.85)}
+.arc-src{margin-top:12px;font-family:var(--mono);font-size:12px;color:var(--green);line-height:1.9}
+.arc-btn{margin-top:20px;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:transparent;padding:8px 14px;font-size:14px;cursor:pointer}
+.arc-btn:hover{background:var(--ink);color:#FBF5E8}
+
+/* ── context column ─────────────────────────────────── */
+.ctx{min-height:0;overflow:auto;border-left:1px solid var(--rule);padding:18px 20px 36px;min-width:0}
+.ctx-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--rule)}
+.ctx-head h2{font-family:var(--serif);font-size:16.5px;font-weight:600;margin:0;letter-spacing:.04em}
+.iconbtn{display:inline-grid;place-items:center;width:26px;height:26px;border:1px solid transparent;background:none;color:var(--green);cursor:pointer}
+.iconbtn:hover{border-color:var(--rule);color:var(--ink)}
+.ctx-sec{padding:14px 0;border-bottom:1px solid var(--rule-soft)}
+.ctx-sec:last-child{border-bottom:0}
+.ck{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:11.5px;letter-spacing:.13em;color:var(--green);margin-bottom:7px}
+.ck .r{letter-spacing:0;color:rgba(31,27,22,.42)}
+.scope-chips{display:flex;flex-wrap:wrap;gap:6px}
+.scope-chip{border:1px solid var(--rule);background:transparent;padding:2px 8px;font-family:var(--mono);font-size:11.8px;color:var(--green);cursor:pointer;line-height:1.8}
+.scope-chip.active{border-color:var(--ink);color:var(--ink);background:rgba(31,27,22,.04)}
+.scope-line{margin:7px 0 0;font-family:var(--serif);font-size:13.5px;line-height:1.8;color:rgba(31,27,22,.7)}
+.safe{display:flex;align-items:flex-start;gap:5px;margin-top:6px;font-family:var(--sans);font-size:11.8px;line-height:1.7;color:var(--green)}
+.safe .ico{width:12px;height:12px;margin-top:2px}
+.hit{padding:9px 0 8px;border-top:1px solid var(--rule-soft)}
+.hit:first-of-type{border-top:0;padding-top:2px}
+.hit-top{display:flex;align-items:baseline;gap:6px}
+.hit-no{font-family:var(--mono);font-size:10.8px;color:var(--red);flex:none}
+.hit-t{font-family:var(--serif);font-size:14.2px;line-height:1.6;font-weight:600;min-width:0}
+.hit-m{font-family:var(--mono);font-size:10.8px;color:var(--green);line-height:1.75;margin-top:1px}
+.hit-why{margin:5px 0 0;font-family:var(--serif);font-size:13px;line-height:1.8;color:rgba(31,27,22,.74)}
+.hit-why b{font-family:var(--mono);font-size:10.5px;font-weight:400;color:var(--green);letter-spacing:.06em;margin-right:4px}
+.kv{display:grid;grid-template-columns:46px minmax(0,1fr);gap:4px 8px;font-size:13px;line-height:1.8}
+.kv dt{font-family:var(--mono);font-size:10.8px;letter-spacing:.04em;color:var(--green);padding-top:1px}
+.kv dd{margin:0;font-family:var(--serif);font-size:13.2px;color:rgba(31,27,22,.82)}
+.kv dd .red{color:var(--red)}
+.warn{border-left:2px solid var(--red);padding:2px 0 2px 10px}
+.warn-k{font-family:var(--mono);font-size:10.8px;letter-spacing:.08em;color:var(--red)}
+.warn-t{font-family:var(--serif);font-size:14px;line-height:1.6;font-weight:600;margin:2px 0 3px}
+.warn p{margin:0;font-family:var(--serif);font-size:12.8px;line-height:1.85;color:rgba(31,27,22,.8)}
+.ctx-rail{display:none}
+.work.ctx-collapsed{grid-template-columns:240px minmax(0,1fr) 46px}
+.work.ctx-collapsed .ctx{padding:0;overflow:hidden}
+.work.ctx-collapsed .ctx-inner{display:none}
+.work.ctx-collapsed .ctx-rail{display:flex;height:100%;flex-direction:column;align-items:center;gap:12px;padding:16px 0}
+.ctx-rail .rl{writing-mode:vertical-rl;font-family:var(--serif);font-size:12.5px;letter-spacing:.3em;color:var(--green);margin-top:6px}
+.ctx-rail .cnt{font-family:var(--mono);font-size:10.5px;color:rgba(31,27,22,.42)}
+
+/* ── composer ───────────────────────────────────────── */
+.composer{flex:0 0 auto;border-top:1px solid var(--rule);padding:10px 36px 12px;background:linear-gradient(180deg,rgba(31,27,22,0),rgba(31,27,22,.025))}
+.quick{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.qchip{border:1px solid var(--rule);background:rgba(255,255,255,.22);padding:2px 9px;font-family:var(--serif);font-size:13.2px;line-height:1.9;color:rgba(31,27,22,.75);cursor:pointer}
+.qchip:hover{border-color:var(--ink);color:var(--ink)}
+.inputrow{display:flex;align-items:flex-end;gap:10px;border:1px solid rgba(31,27,22,.34);background:rgba(255,255,255,.42);padding:7px 8px 7px 12px}
+.inputrow:focus-within{border-color:var(--ink);box-shadow:0 0 0 1px rgba(31,27,22,.08)}
+#composerInput{flex:1 1 auto;min-width:0;border:0;background:none;outline:none;resize:none;height:46px;max-height:120px;padding:3px 0;font-family:var(--serif);font-size:15px;line-height:1.7;color:var(--ink)}
+#composerInput::placeholder{color:rgba(31,27,22,.42)}
+.send{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ink);background:var(--ink);color:#FBF5E8;padding:7px 13px;font-size:13.5px;letter-spacing:.08em;cursor:pointer;white-space:nowrap;flex:none}
+.send:hover{background:#2B251E}
+.hints{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:7px;font-family:var(--mono);font-size:11px;color:var(--green);line-height:1.8}
+.cmdhint{border:0;background:none;padding:0;font-family:var(--mono);font-size:11px;color:var(--red);cursor:pointer;letter-spacing:.02em}
+.cmdhint:hover{text-decoration:underline}
+.hints .mid{color:rgba(31,27,22,.35)}
+.metrics{margin-left:auto;color:var(--green);letter-spacing:.01em}
+.metrics b{color:var(--ink);font-weight:600}
+
+/* ── drawers / scrim ────────────────────────────────── */
+.scrim{position:fixed;inset:0;z-index:35;background:rgba(31,27,22,.3);opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer-x{display:none}
+
+/* ── responsive ─────────────────────────────────────── */
+@media (max-width:1180px){
+  .read{grid-template-columns:212px minmax(0,1fr)}
+  .read-scroll{grid-template-columns:minmax(0,1fr) 276px}
+  .work{grid-template-columns:220px minmax(0,1fr) 276px}
+  .work.ctx-collapsed{grid-template-columns:220px minmax(0,1fr) 46px}
+  .doc{padding-left:32px;padding-right:32px}
+  .thread{padding-left:28px;padding-right:28px}
+  .composer{padding-left:28px;padding-right:28px}
+  .brand-meta{display:none}
+  .jrow{grid-template-columns:156px minmax(0,1fr)}
+}
+@media (max-width:980px){
+  .top{gap:12px;padding:0 16px}
+  .mode{padding:8px 9px 9px;font-size:14.5px}
+  .mode::after{left:9px;right:9px}
+  .quota{display:none}
+  .read{grid-template-columns:188px minmax(0,1fr)}
+  .read-scroll{grid-template-columns:minmax(0,1fr) 250px}
+  .margin-panel{padding-right:18px;padding-left:18px}
+  .work{grid-template-columns:204px minmax(0,1fr) 250px}
+  .work.ctx-collapsed{grid-template-columns:204px minmax(0,1fr) 46px}
+  .thread{padding-left:22px;padding-right:22px}
+  .composer{padding-left:22px;padding-right:22px}
+  .turn{padding-left:56px}
+  .thread-head{padding-left:56px}
+  .railnote{left:16px}
+  .step-h h3{font-size:16px}
+  .jrow{grid-template-columns:1fr;gap:0}
+  .verdict{gap:16px}
+}
+@media (max-width:900px){
+  .top{flex-wrap:wrap;padding:9px 14px 0;gap:8px}
+  .brand{order:1}
+  .brand-word{font-size:18px}
+  .topact{order:2;gap:8px}
+  .modes{order:3;flex:0 0 100%;margin:0 -14px;padding:0 14px;overflow-x:auto;border-top:1px solid var(--rule-soft);scrollbar-width:none}
+  .modes::-webkit-scrollbar{display:none}
+  .mode{padding:8px 12px 10px}
+  .only-mobile{display:inline-flex!important}
+  .btn-ghost{padding:5px 9px;font-size:13px}
+  kbd{display:none}
+  html[data-view="read"] .screen.read{display:block}
+  html[data-view="work"] .screen.work{display:block}
+  .read-scroll{display:block;overflow:auto;height:100%}
+  .reader{padding:0}
+  .doc{max-width:none;padding:22px 20px 34px}
+  .title{font-size:24px;margin-top:9px}
+  .doc p{font-size:15.5px;line-height:1.95}
+  .blk{padding-left:28px;margin:24px 0}
+  .gap{padding-left:28px}
+  .tools{gap:12px 16px;margin-top:14px}
+  .dotsep{display:none}
+  .margin-panel{position:static;max-height:none;border-left:0;border-top:1px solid var(--rule);padding:24px 20px 44px;background:rgba(31,27,22,.02)}
+  .notes,.hist,.ctx{position:fixed;top:0;bottom:0;z-index:40;width:min(86vw,330px);background:var(--paper);box-shadow:0 0 0 1px rgba(31,27,22,.16);transition:transform .22s ease;overflow:auto}
+  .notes,.hist{left:0;transform:translateX(-102%)}
+  .ctx{right:0;transform:translateX(102%);padding:18px 18px 36px}
+  .notes.drawer-open,.hist.drawer-open,.ctx.drawer-open{transform:none}
+  .drawer-x{display:inline-grid;place-items:center;width:28px;height:28px;border:1px solid var(--rule);background:none;color:var(--green);cursor:pointer;position:absolute;top:12px;right:12px;z-index:2}
+  .work.ctx-collapsed{grid-template-columns:none}
+  .work.ctx-collapsed .ctx-inner{display:block}
+  .ctx-rail{display:none!important}
+  .stage{height:100%}
+  .thread{padding:20px 16px 6px}
+  .thread-head{padding:0 0 16px 44px}
+  .thread-head h1{font-size:20px}
+  .turn{padding-left:44px;padding-bottom:22px}
+  .turn::before{left:4px}
+  .turn>.dot{left:-1px;width:9px;height:9px}
+  .railnote{left:12px;top:2px;width:30px;font-size:10.5px}
+  .railnote b{font-size:12px}
+  .railnote span{display:none}
+  .q{font-size:19px}
+  .firstjudge{flex-direction:column;gap:2px}
+  .lead{font-size:15.4px;line-height:1.95}
+  .steps{padding-left:14px}
+  .step>.sdot{left:-18px}
+  .step-h h3{font-size:16px}
+  .cmd{font-size:13.6px;padding:8px 10px}
+  .cmd .pfx{display:none}
+  .jrow{grid-template-columns:1fr;gap:0}
+  .jrow b{display:block}
+  .verdict{grid-template-columns:1fr;gap:10px}
+  .dlrow .t{float:none;display:block;margin:0}
+  .composer{padding:8px 14px 10px}
+  .quick{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .quick::-webkit-scrollbar{display:none}
+  .qchip{white-space:nowrap;flex:none}
+  .hints{font-size:10.6px;gap:4px 8px}
+  .metrics{margin-left:0;flex-basis:100%}
+  .archive{padding:24px 20px}
+  .jrow{font-size:14px}
+}
+@media (max-width:420px){
+  .brand-meta{display:none}
+  .brand-word{letter-spacing:.08em}
+  .topact{gap:6px}
+  .btn-ghost{padding:4px 7px;font-size:12.5px}
+  .only-mobile{padding:4px 7px;font-size:12.5px}
+  .mode{font-size:14px;padding:7px 10px 9px}
+  .doc{padding:18px 16px 30px}
+  .margin-panel{padding:20px 16px 40px}
+  .thread{padding:18px 12px 4px}
+  .composer{padding:8px 12px 10px}
+  .q{font-size:18px}
+  .cmd{font-size:13px}
+  .ops{gap:0 14px}
+  .op{font-size:13px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="top">
+    <button class="brand" type="button" data-go-read aria-label="回到阅读">
+      <span class="seal" aria-hidden="true">案</span>
+      <span class="brand-word">案卷</span>
+      <span class="brand-meta">个人运维知识库 · 17 篇</span>
+    </button>
+
+    <nav class="modes" id="modes" aria-label="问答模式">
+      <button class="mode" type="button" data-mode="ask" aria-selected="false">知识问答</button>
+      <button class="mode active" type="button" data-mode="diag" aria-selected="true">故障诊断</button>
+      <button class="mode" type="button" data-mode="cmd" aria-selected="false">命令助手</button>
+      <button class="mode" type="button" data-mode="plan" aria-selected="false">方案生成</button>
+    </nav>
+
+    <div class="topact">
+      <span class="quota">今日 <b>4</b>/200</span>
+      <button class="btn-ghost only-mobile read-only" type="button" id="btnNotes">笔记</button>
+      <button class="btn-ghost only-mobile work-only" type="button" id="btnHist">历史</button>
+      <button class="btn-ghost only-mobile work-only" type="button" id="btnCtx" aria-label="打开知识上下文">上下文</button>
+      <button class="btn-ghost read-only" type="button" data-go-work>
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11zM10 3.5v9"/></svg>
+        展开工作台
+      </button>
+      <button class="btn-ghost work-only" type="button" data-go-read>
+        回到阅读 <kbd>Esc</kbd>
+      </button>
+    </div>
+  </header>
+
+  <!-- ══════════ A · 阅读态 ══════════ -->
+  <div class="screen read">
+    <aside class="notes" id="notes" aria-label="笔记列表">
+      <button class="drawer-x" type="button" aria-label="关闭笔记列表">
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+      <div class="notes-head"><span><span class="k">笔记</span><b>17</b></span><span class="s">最近编辑</span></div>
+      <nav aria-label="全部笔记">
+        <button class="note" type="button">JAVA 项目从单体，前后端分离到微服务演进综合案例</button>
+        <button class="note" type="button">关于本文档</button>
+        <button class="note active" type="button">Jenkins 单机版部署操作文档</button>
+        <button class="note" type="button">GitLab 单机版部署操作文档</button>
+        <button class="note" type="button">SaaS 标准环境搭建指南</button>
+        <button class="note" type="button">部署 Kubernetes 1.35 版本</button>
+        <button class="note" type="button">Linux 网络排障三件套</button>
+        <button class="note" type="button">阿里云产品</button>
+        <button class="note" type="button">LLM</button>
+        <button class="note" type="button">HAProxy 与 Nginx 负载均衡选型对比</button>
+        <button class="note" type="button">OceanBase</button>
+        <button class="note" type="button">Linux 生产环境内核参数调优实战指南</button>
+        <button class="note" type="button">Kubernetes 集群日常巡检与健康检查实践</button>
+      </nav>
+      <div class="notes-foot" id="noteStatus">本地 · 17 篇 · 索引就绪</div>
+    </aside>
+
+    <div class="read-scroll" id="readScroll">
+      <main class="reader">
+        <article class="doc">
+          <div class="crumb"><span>笔记</span><span class="sl">/</span><span>部署</span></div>
+          <h1 class="title">Jenkins 单机版部署操作文档</h1>
+          <div class="meta">
+            <span>1.5 万字</span><i class="sep"></i>
+            <span>2026-12-05 17:34</span><i class="sep"></i>
+            <span>systemd · LTS</span>
+          </div>
+          <div class="tools">
+            <button class="ask" type="button" data-go-work>针对本页提问
+              <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 3.8 12.7 8l-4.2 4.2"/></svg>
+            </button>
+            <button class="tlink" type="button" id="copyMd">复制为 Markdown</button>
+            <span class="dotsep">·</span>
+            <button class="tlink" type="button" id="verHist">版本历史</button>
+          </div>
+
+          <section class="blk" id="p01">
+            <span class="marg">01</span>
+            <p>文档说明：本文面向在一台 Linux 服务器上部署 Jenkins 的运维人员，采用 Jenkins 官方 Linux 软件源安装方式（LTS 稳定线），由系统包管理器完成安装、升级和 systemd 服务托管。</p>
+          </section>
+
+          <section class="blk" id="p02">
+            <span class="marg">02</span>
+            <h2>部署形态</h2>
+            <p>Jenkins 的部署形态分为两种：</p>
+            <dl class="forms">
+              <div>
+                <dt>安装包方式（本文采用）</dt>
+                <dd>通过 apt/dnf 安装 jenkins 包，自动创建 jenkins 用户、注册 systemd 服务、设置 JENKINS_HOME，升级由包管理器完成，适合生产环境。</dd>
+              </div>
+              <div>
+                <dt>WAR 包方式</dt>
+                <dd>直接运行 jenkins.war，灵活但需要自行编写服务脚本，适合临时验证。</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="blk" id="p03">
+            <span class="marg">03</span>
+            <h2>版本与 Java</h2>
+            <p>文档不锁定具体 Jenkins 版本号，安装时默认获取 -stable 源中的最新 LTS 版本。Jenkins 对 Java 版本有强依赖，官方当前要求 Java 21 或更高版本，部署前务必先确认 Java 环境。</p>
+          </section>
+
+          <div class="gap"><span>其余章节略</span></div>
+
+          <section class="blk" id="p12">
+            <span class="marg">12</span>
+            <h2>常用命令</h2>
+            <div class="tw">
+              <table class="cmds">
+                <thead><tr><th scope="col">目的</th><th scope="col">命令</th></tr></thead>
+                <tbody>
+                  <tr><td>查看服务状态</td><td><code>sudo systemctl status jenkins</code></td></tr>
+                  <tr><td>实时日志</td><td><code>sudo journalctl -u jenkins -f</code></td></tr>
+                  <tr><td>初始管理员密码</td><td><code>sudo cat /var/lib/jenkins/secrets/initialAdminPassword</code></td></tr>
+                  <tr><td>数据目录</td><td><code>/var/lib/jenkins</code></td></tr>
+                  <tr><td>查看端口占用</td><td><code>sudo ss -ltnp | grep 8080</code></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="blk" id="p14">
+            <span class="marg">14</span>
+            <h2>升级与备份</h2>
+            <p>手工备份需要先停止服务，再打包数据目录；升级主程序使用包管理器命令，不手工替换 war 包。手册不锁定具体版本号，升级到哪个 LTS 由 -stable 源决定。</p>
+          </section>
+
+          <section class="blk xref" id="l03">
+            <span class="marg">LLM</span>
+            <div class="xk">夹页 · 引自《LLM》段 03 · 1,059 字 · 更新 2026-11-28</div>
+            <p>把整篇笔记丢给模型是最省事也最危险的做法：上下文越长，越难指出答案出自哪一段。可行的办法是先检索，只把命中的段落交给模型，并要求它在每个判断后面标出段落号——标不出号的判断，就是没有依据的判断。</p>
+          </section>
+        </article>
+      </main>
+
+      <!-- 轻面板：无外框，压纸面 -->
+      <aside class="margin-panel" aria-label="本页问答">
+        <div class="p-kicker">页边批注 · 据本页提问</div>
+        <h2 class="p-q">Jenkins 部署过程中应该注意哪些问题</h2>
+        <p class="p-lead">Jenkins 单机版部署由系统包管理器完成安装、升级与 systemd 托管，安装这一步几乎没有变量；容易出错的是装完之后——服务是否真的起来了、凭据与数据放在哪里、端口和升级有没有留出余地。开始之前，先确认 <span class="num">Java 21</span> 或更高版本，这是官方当前的硬要求。</p>
+
+        <div class="ev">
+          <div class="ev-top"><span class="ev-no">01</span><span class="ev-t">《Jenkins 单机版部署操作文档》</span></div>
+          <div class="ev-m">段 12 · 1,142 字 · 更新 2026-12-05</div>
+          <p class="ev-x">部署后的状态确认、初始密码、数据目录与端口占用，一组命令。</p>
+          <button class="ev-go" type="button" data-jump="p12" data-label="证据 01 · 段 12">
+            跳回 §12
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 3.8 12.7 8l-4.2 4.2"/></svg>
+          </button>
+        </div>
+
+        <div class="ev">
+          <div class="ev-top"><span class="ev-no">02</span><span class="ev-t">《LLM》</span></div>
+          <div class="ev-m">段 03 · 1,059 字 · 更新 2026-11-28</div>
+          <p class="ev-x">只把命中的段落交给模型；标不出段落号的判断，不写。</p>
+          <button class="ev-go" type="button" data-jump="l03" data-label="证据 02 ·《LLM》段 03">
+            在《LLM》中打开
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 3.8 12.7 8l-4.2 4.2"/></svg>
+          </button>
+        </div>
+
+        <div class="p-foot">
+          <div class="p-count">发送 2,458 字给外部模型 · 脱敏 9 处<br>据 2 篇笔记 · 今日 4/200</div>
+          <button class="p-open" type="button" data-go-work>
+            展开为工作台
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 3.8 12.7 8l-4.2 4.2"/></svg>
+          </button>
+          <p class="p-note">只读 · 需要追命令时再展开。</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ══════════ B · 工作台 ══════════ -->
+  <div class="screen work" id="workScreen">
+
+    <aside class="hist" id="hist" aria-label="对话历史">
+      <button class="drawer-x" type="button" aria-label="关闭对话历史">
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+      <div class="hist-head"><span class="k">对话</span><span class="k" style="letter-spacing:0">7 条</span></div>
+      <button class="newchat" type="button" id="newChat">
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>
+        新建对话
+      </button>
+
+      <div class="hgroup">
+        <div class="hlabel">今天</div>
+        <button class="hitem active" type="button" data-tid="diag"
+          data-title="Jenkins 部署后系统变慢"
+          data-meta="今天 21:02 · 诊断 · 4 条消息 · 2 篇引用"
+          data-sum="服务 active，但构建期变慢。vmstat 输出 r=2 / b=18 / wa=35% / idle=55%，已排除 CPU 饱和，当前在块设备延迟与 D 状态进程上收口。"
+          data-src="引用：《Jenkins 单机版部署操作文档》段 12 ·《LLM》段 03">
+          <span class="ht">Jenkins 部署后系统变慢</span>
+          <span class="hm">21:02 · 故障诊断 · 阶段 3/6</span>
+        </button>
+        <button class="hitem" type="button" data-tid="t1"
+          data-title="8080 端口被占用怎么改"
+          data-meta="今天 16:18 · 命令助手 · 2 条消息"
+          data-sum="先用 ss -ltnp | grep 8080 找占用进程；改端口要同时改 systemd 的 JENKINS_ARGS 与防火墙，只改 Jenkins 页面里的设置不会生效。"
+          data-src="引用：《Jenkins 单机版部署操作文档》段 12">
+          <span class="ht">8080 端口被占用怎么改</span>
+          <span class="hm">16:18 · 命令助手</span>
+        </button>
+        <button class="hitem" type="button" data-tid="t2"
+          data-title="构建机磁盘写满的排查"
+          data-meta="今天 09:47 · 故障诊断 · 6 条消息"
+          data-sum="先 df -h 找分区，再 du -xh --max-depth=1 /var/lib/jenkins | sort -h；工作区与构建历史是主要增长点，清理前先确认没有正在跑的构建。"
+          data-src="引用：《Kubernetes 集群日常巡检与健康检查实践》段 07">
+          <span class="ht">构建机磁盘写满的排查</span>
+          <span class="hm">09:47 · 故障诊断</span>
+        </button>
+      </div>
+
+      <div class="hgroup">
+        <div class="hlabel">最近 7 天</div>
+        <button class="hitem" type="button" data-tid="t3"
+          data-title="GitLab Runner 卡在 pending"
+          data-meta="12-03 · 故障诊断 · 5 条消息"
+          data-sum="Runner 在线但标签不匹配：gitlab-runner list 看 tags；领取失败的原因在 journalctl -u gitlab-runner 里，不在 GitLab 页面上。"
+          data-src="引用：《GitLab 单机版部署操作文档》段 09">
+          <span class="ht">GitLab Runner 卡在 pending</span>
+          <span class="hm">12-03 · 故障诊断</span>
+        </button>
+        <button class="hitem" type="button" data-tid="t4"
+          data-title="HAProxy 与 Nginx 怎么选"
+          data-meta="12-02 · 知识问答 · 3 条消息"
+          data-sum="四层长连接与健康检查选 HAProxy；七层路由、静态资源与 TLS 终止选 Nginx。两个都用时，HAProxy 在前、Nginx 在后。"
+          data-src="引用：《HAProxy 与 Nginx 负载均衡选型对比》段 02、段 05">
+          <span class="ht">HAProxy 与 Nginx 怎么选</span>
+          <span class="hm">12-02 · 知识问答</span>
+        </button>
+        <button class="hitem" type="button" data-tid="t5"
+          data-title="net.core.somaxconn 调多少"
+          data-meta="11-30 · 知识问答 · 4 条消息"
+          data-sum="先看 ss -lnt 的 Send-Q 与 netstat -s 里的 listen 溢出计数，再决定值；照抄 65535 只是把问题藏起来。"
+          data-src="引用：《Linux 生产环境内核参数调优实战指南》段 04">
+          <span class="ht">net.core.somaxconn 调多少</span>
+          <span class="hm">11-30 · 知识问答</span>
+        </button>
+        <button class="hitem" type="button" data-tid="t6"
+          data-title="K8s 1.35 节点 NotReady"
+          data-meta="11-29 · 故障诊断 · 7 条消息"
+          data-sum="先 systemctl status kubelet 与 journalctl -u kubelet -n 80；多数是 CRI 未就绪或证书过期，节点本身没坏。"
+          data-src="引用：《部署 Kubernetes 1.35 版本》段 11">
+          <span class="ht">K8s 1.35 节点 NotReady</span>
+          <span class="hm">11-29 · 故障诊断</span>
+        </button>
+      </div>
+
+      <div class="hfoot">只检索你的 17 篇笔记<br>回答只做分析，不代你执行</div>
+    </aside>
+
+    <div class="stage">
+      <div class="thread" id="thread">
+        <div class="thread-head">
+          <div class="tk">故障诊断 · 案例 04 · 只读会话</div>
+          <h1>Jenkins 部署后，构建期系统变慢</h1>
+          <div class="tm">开始 21:02 · 3 步诊断 · 2 篇引用 · 当前阶段 3/6</div>
+        </div>
+
+        <article class="turn">
+          <span class="dot" aria-hidden="true"></span>
+          <div class="railnote"><b>问</b><span>21:04</span></div>
+          <div class="turn-body">
+            <h2 class="q">Jenkins部署过程中应该注意哪些问题</h2>
+            <div class="qmeta">据 2 篇 · 发送 2,458 字给外部模型 · 脱敏 9 处</div>
+
+            <p class="lead">部署这一步几乎没有变量：包管理器安装、systemd 托管，服务起来就成立。容易出错的是装完之后——Java 21、8080 端口、<code>/var/lib/jenkins</code> 的备份方式，以及升级时不要手工替换 war 包。你说的是构建期变慢，先不重装，按下面三步把「服务是否健康」和「资源被谁占住」分开确认。</p>
+
+            <div class="firstjudge">
+              <span class="lab">初步判断</span>
+              <p>先确认服务层，再建立资源基线；任何一步都不要用单次瞬时值当证据。</p>
+            </div>
+
+            <div class="steps">
+              <div class="step">
+                <span class="sdot" aria-hidden="true"></span>
+                <div class="step-h"><span class="step-no">壹</span><h3>确认服务与第一处报错</h3></div>
+                <div class="tags"><span class="tag risk">Bash · 只读命令</span><span class="tag low">低风险</span></div>
+                <div class="cmd"><span class="pfx">$ </span>sudo systemctl status jenkins --no-pager
+<span class="pfx">$ </span>sudo journalctl -u jenkins -n 80 --no-pager</div>
+                <p class="aim"><b>目的</b>先确认服务是 active (running)，再读日志里的第一条报错。起不来时不要急着重装，重装会把第一现场一起清掉。</p>
+                <button class="judge-btn" type="button" aria-expanded="false" aria-controls="j1">
+                  <svg class="ico chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5l4-4"/></svg>
+                  结果判断 <span style="font-family:var(--mono);font-size:13px">3 种</span>
+                </button>
+                <div class="judge" id="j1" hidden>
+                  <div class="jrow"><b>active (running)</b><span>服务层成立，问题在资源或构建本身，转第二步。</span></div>
+                  <div class="jrow"><b>failed / activating</b><span>先读第一条 ERROR：端口被占、数据目录权限、Java 版本，三者占多数。</span></div>
+                  <div class="jrow"><b>UnsupportedClassVersionError</b><span>运行时 Java 低于 21，换 JDK，不要改 Jenkins。</span></div>
+                  <p class="jnote">日志只看第一条；后面的报错多半是它引起的。</p>
+                </div>
+              </div>
+
+              <div class="step">
+                <span class="sdot" aria-hidden="true"></span>
+                <div class="step-h"><span class="step-no">贰</span><h3>建立一条资源基线</h3></div>
+                <div class="tags"><span class="tag risk">Bash · 只读命令</span><span class="tag low">低风险</span></div>
+                <div class="cmd"><span class="pfx">$ </span>vmstat 1 5</div>
+                <p class="aim"><b>目的</b>看 <code>r / b / wa / id</code> 四列的走势，五个采样点足够判断方向；单次瞬时值不算证据。</p>
+                <button class="judge-btn" type="button" aria-expanded="false" aria-controls="j2">
+                  <svg class="ico chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5l4-4"/></svg>
+                  结果判断 <span style="font-family:var(--mono);font-size:13px">3 种</span>
+                </button>
+                <div class="judge" id="j2" hidden>
+                  <div class="jrow"><b>r 持续高于核数</b><span>CPU 运行队列积压：先看哪个构建任务在抢核，而不是先加 CPU。</span></div>
+                  <div class="jrow"><b>b 持续偏高</b><span>阻塞任务多：进程在等 IO 或锁，转第三步查块设备与 D 状态。</span></div>
+                  <div class="jrow"><b>wa 高、id 不低</b><span>IO 在等、CPU 不是瓶颈：不要调 JVM 堆，先看 await 与 %util。</span></div>
+                </div>
+              </div>
+
+              <div class="step">
+                <span class="sdot" aria-hidden="true"></span>
+                <div class="step-h"><span class="step-no">叁</span><h3>把阻塞落到块设备与进程</h3></div>
+                <div class="tags"><span class="tag risk">Bash · 只读命令</span><span class="tag low">低风险</span></div>
+                <div class="cmd"><span class="pfx">$ </span>iostat -x 1 3
+<span class="pfx">$ </span>ps -eo stat,pid,comm | awk '$1 ~ /^D/'</div>
+                <p class="aim"><b>目的</b>确认 <code>await / %util</code> 与 D 状态进程是否指向同一块盘；没有 D 进程的 wa 高，多半是别人在写。</p>
+                <button class="judge-btn" type="button" aria-expanded="false" aria-controls="j3">
+                  <svg class="ico chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5 8 10.5l4-4"/></svg>
+                  结果判断 <span style="font-family:var(--mono);font-size:13px">3 种</span>
+                </button>
+                <div class="judge" id="j3" hidden>
+                  <div class="jrow"><b>await &gt; 20ms 且 %util ≈ 100</b><span>盘饱和：限构建并发或换盘，不要在这时候调 JVM 参数。</span></div>
+                  <div class="jrow"><b>D 进程集中在工作区</b><span>查网络存储与磁盘健康：<code>dmesg -T | tail -30</code>，再看挂载参数。</span></div>
+                  <div class="jrow"><b>await 正常、无 D 进程</b><span>回到内存与 GC：<code>free -m</code>、<code>jstat -gcutil &lt;pid&gt; 1000</code>。</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ops">
+              <button class="op" type="button" data-op="存为笔记">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8h7v10.4L8 10.6l-3.5 2.6z"/></svg>存为笔记
+              </button>
+              <button class="op" type="button" data-op="生成 Runbook">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3M6 8h4M6 10.8h4"/></svg>生成 Runbook
+              </button>
+              <button class="op" type="button" data-op="生成故障案例">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.5h10v9H3zM5.5 6.5h5M5.5 9.5h3"/></svg>生成故障案例
+              </button>
+              <button class="op" type="button" data-op="关联知识">
+                <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 9.5 9.5 6.5M7 4.8 8.3 3.5a2.4 2.4 0 0 1 3.4 3.4L10.4 8.2M9 11.2 7.7 12.5a2.4 2.4 0 0 1-3.4-3.4L5.6 7.8"/></svg>关联知识
+              </button>
+              <span class="op-status" id="opStatus" aria-live="polite"></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="turn">
+          <span class="dot user" aria-hidden="true"></span>
+          <div class="railnote user"><b>你</b><span>21:06</span></div>
+          <div class="turn-body">
+            <div class="paste"><span class="k">r</span> = 2 / <span class="k">b</span> = 18 / <span class="k">wa</span> = 35% / <span class="k">CPU idle</span> = 55%</div>
+            <p class="paste-note">vmstat 1 5 的第 3–5 个采样点；前两次和这个差不多。</p>
+          </div>
+        </article>
+
+        <article class="turn">
+          <span class="dot" aria-hidden="true"></span>
+          <div class="railnote"><b>答</b><span>21:07</span></div>
+          <div class="turn-body">
+            <p class="lead" style="margin-top:2px">改判：运行队列只有 2，CPU 不是瓶颈，<em>idle 55% 也印证了这一点</em>。b = 18 说明有 18 个任务处在不可中断等待，wa 35% 与它互相印证——下一步查块设备延迟，再看这 18 个是不是 D 状态。先不要加核，也不要调 JVM 堆。</p>
+
+            <div class="verdict">
+              <div class="vcol">
+                <div class="vk">已排除</div>
+                <ul>
+                  <li>CPU 饱和（r = 2，idle 55%）</li>
+                  <li>服务未启动（第一步 active）</li>
+                </ul>
+              </div>
+              <div class="vcol open">
+                <div class="vk">未确认</div>
+                <ul>
+                  <li>块设备 await 与 %util 是否同时升高</li>
+                  <li>18 个阻塞任务来自本地盘还是网络存储</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="nextlabel">下一步 · 只读</div>
+            <div class="nextcmd">
+              <div class="cmd">iostat -x 1 3
+ps -eo stat,pid,comm | awk '$1 ~ /^D/'</div>
+              <div class="tags"><span class="tag risk">Bash · 只读命令</span><span class="tag low">低风险</span></div>
+              <p class="aim"><b>看什么</b>await 是否持续高于 20ms、%util 是否贴近 100；D 状态那几行的 comm 是否集中在 git 或工作区目录。两者指向同一块盘，才叫证据。</p>
+            </div>
+
+            <div class="diagline">
+              <div class="dl-head">
+                <h3>诊断时间线</h3>
+                <span class="stage-no">阶段 3 / 6</span>
+              </div>
+              <div class="dl">
+                <div class="dlrow">
+                  <span class="t">21:02</span>
+                  <span class="dlk">现象</span>
+                  <p>构建期机器明显变慢，SSH 有迟滞；Jenkins 服务仍在运行。</p>
+                </div>
+                <div class="dlrow">
+                  <span class="t">21:04</span>
+                  <span class="dlk">已执行命令</span>
+                  <p><code>systemctl status jenkins</code> → active (running)；<code>vmstat 1 5</code> 采样 5 次。</p>
+                </div>
+                <div class="dlrow">
+                  <span class="t">21:06</span>
+                  <span class="dlk">用户输出</span>
+                  <p>r = 2 / b = 18 / wa = 35% / CPU idle = 55%。</p>
+                </div>
+                <div class="dlrow">
+                  <span class="t">21:06</span>
+                  <span class="dlk">已排除</span>
+                  <p>CPU 饱和；服务未启动。运行队列与 idle 都不支持这两个方向。</p>
+                </div>
+                <div class="dlrow">
+                  <span class="t">21:07</span>
+                  <span class="dlk">未确认</span>
+                  <p>块设备延迟与 %util；18 个阻塞任务的落点（本地盘 / 网络存储）。</p>
+                </div>
+                <div class="dlrow now">
+                  <span class="t">21:07</span>
+                  <span class="dlk">当前阶段</span>
+                  <p>第 3 步 / 共 3 步 · 定位阻塞源：块设备延迟 → D 状态进程。</p>
+                </div>
+              </div>
+              <div class="dlfoot">上下文独立保存：换对话不丢，回到阅读也不丢。</div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="archive" id="archive" hidden>
+        <div class="arc-k">存档对话 · 只读</div>
+        <h2 id="archTitle">对话</h2>
+        <div class="arc-m" id="archMeta">—</div>
+        <p class="arc-q" id="archSum">—</p>
+        <div class="arc-src" id="archSrc"></div>
+        <button class="arc-btn" type="button" id="archBack">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H4M7.5 3.8 3.3 8l4.2 4.2"/></svg>
+          回到诊断对话
+        </button>
+      </div>
+
+      <div class="composer">
+        <div class="quick" id="quick"></div>
+        <div class="inputrow">
+          <label class="sr" for="composerInput">输入问题</label>
+          <textarea id="composerInput" rows="1" placeholder="描述现象，或贴一段命令输出…" spellcheck="false"></textarea>
+          <button class="send" type="button" id="sendBtn">
+            发送
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10M8.8 3.6 13.2 8l-4.4 4.4"/></svg>
+          </button>
+        </div>
+        <div class="hints">
+          <button class="cmdhint" type="button" data-fill="/diagnose ">/diagnose</button><span>进入诊断</span>
+          <span class="mid">·</span>
+          <button class="cmdhint" type="button" data-fill="/runbook ">/runbook</button><span>生成 Runbook</span>
+          <span class="mid">·</span>
+          <span id="modeHint">命令默认只读，写操作需你确认</span>
+          <span class="metrics">发送 <b>2,458</b> 字给外部模型 · 脱敏 <b>9</b> 处 · 今日 <b>4</b>/200</span>
+        </div>
+      </div>
+    </div>
+
+    <aside class="ctx" id="ctx" aria-label="知识上下文">
+      <div class="ctx-inner">
+        <div class="ctx-head">
+          <h2>知识上下文</h2>
+          <button class="iconbtn" type="button" id="ctxCollapse" aria-label="收起知识上下文" aria-expanded="true">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+          </button>
+        </div>
+
+        <div class="ctx-sec">
+          <div class="ck"><span>检索范围</span><span class="r">可指定</span></div>
+          <div class="scope-chips" id="scopeChips">
+            <button class="scope-chip active" type="button" data-scope="本库全部 17 篇">全部 17</button>
+            <button class="scope-chip" type="button" data-scope="部署类 4 篇">部署类 4</button>
+            <button class="scope-chip" type="button" data-scope="Runbook 5 篇">Runbook 5</button>
+          </div>
+          <p class="scope-line" id="scopeLine">当前检索：本库全部 17 篇</p>
+          <div class="safe">
+            <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5.5a3.5 3.5 0 0 1 7 0V7M3.5 7h9v6.5h-9z"/></svg>
+            只检索你有权访问的笔记
+          </div>
+        </div>
+
+        <div class="ctx-sec">
+          <div class="ck"><span>命中文档</span><span class="r">2 段</span></div>
+          <div class="hit">
+            <div class="hit-top"><span class="hit-no">01</span><span class="hit-t">《Jenkins 单机版部署操作文档》</span></div>
+            <div class="hit-m">段 12 · 1,142 字 · 更新 2026-12-05 17:34</div>
+            <p class="hit-why"><b>匹配原因</b>命中「部署后确认」命令组：systemctl / journalctl / ss 三处与第 1 步重合。</p>
+          </div>
+          <div class="hit">
+            <div class="hit-top"><span class="hit-no">02</span><span class="hit-t">《LLM》</span></div>
+            <div class="hit-m">段 03 · 1,059 字 · 更新 2026-11-28 09:12</div>
+            <p class="hit-why"><b>匹配原因</b>命中「检索优先，段落可指」：本轮只把 2 个命中段落交给模型，逐条标号。</p>
+          </div>
+        </div>
+
+        <div class="ctx-sec">
+          <div class="ck"><span>当前上下文</span><span class="r">21:07</span></div>
+          <dl class="kv">
+            <dt>现象</dt><dd>构建期变慢，SSH 迟滞</dd>
+            <dt>已排除</dt><dd>CPU 饱和 · 服务未启动</dd>
+            <dt>未确认</dt><dd class="red">块设备延迟 · 18 个阻塞任务落点</dd>
+            <dt>阶段</dt><dd>3 / 6 · 定位阻塞源</dd>
+          </dl>
+        </div>
+
+        <div class="ctx-sec">
+          <div class="warn">
+            <div class="warn-k">复核超期 · 388 天</div>
+            <div class="warn-t">《Jenkins 发布回滚 Runbook》</div>
+            <p>最后复核 2025-08-14，已超过 90 天复核制。不要照旧执行生产操作；先按当前集群核对第 2、4 条命令，再决定是否沿用。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="ctx-rail">
+        <button class="iconbtn" type="button" id="ctxExpand" aria-label="展开知识上下文" aria-expanded="false">
+          <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/></svg>
+        </button>
+        <span class="rl">知识上下文</span>
+        <span class="cnt">2</span>
+      </div>
+    </aside>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+</div>
+
+<script>
+(function(){
+  var $ = function(s,r){ return (r||document).querySelector(s); };
+  var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+  var root = document.documentElement;
+  var thread = $('#thread');
+  var archive = $('#archive');
+  var composer = $('.composer');
+  var work = $('#workScreen');
+  var scrim = $('#scrim');
+
+  function setView(name){
+    root.setAttribute('data-view', name);
+    closeDrawers();
+    if(name === 'work'){ $('#thread').scrollTop = 0; }
+  }
+  $$('[data-go-work]').forEach(function(b){ b.addEventListener('click', function(){ setView('work'); }); });
+  $$('[data-go-read]').forEach(function(b){ b.addEventListener('click', function(){ setView('read'); }); });
+
+  /* drawers */
+  function closeDrawers(){
+    $$('.drawer-open').forEach(function(el){ el.classList.remove('drawer-open'); });
+    scrim.classList.remove('on');
+  }
+  function openDrawer(el){ closeDrawers(); el.classList.add('drawer-open'); scrim.classList.add('on'); }
+  $('#btnHist').addEventListener('click', function(){ openDrawer($('#hist')); });
+  $('#btnCtx').addEventListener('click', function(){ openDrawer($('#ctx')); });
+  $('#btnNotes').addEventListener('click', function(){ openDrawer($('#notes')); });
+  scrim.addEventListener('click', closeDrawers);
+  $$('.drawer-x').forEach(function(b){ b.addEventListener('click', closeDrawers); });
+
+  /* right column collapse */
+  $('#ctxCollapse').addEventListener('click', function(){ work.classList.add('ctx-collapsed'); });
+  $('#ctxExpand').addEventListener('click', function(){ work.classList.remove('ctx-collapsed'); });
+
+  /* history */
+  function showThread(){ archive.hidden = true; thread.hidden = false; }
+  $$('.hitem').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      $$('.hitem').forEach(function(b){
+        b.classList.toggle('active', b === btn);
+        if(b === btn){ b.setAttribute('aria-current','true'); } else { b.removeAttribute('aria-current'); }
+      });
+      if(btn.getAttribute('data-tid') === 'diag'){
+        showThread();
+      } else {
+        thread.hidden = true;
+        archive.hidden = false;
+        $('#archTitle').textContent = btn.getAttribute('data-title');
+        $('#archMeta').textContent = btn.getAttribute('data-meta');
+        $('#archSum').textContent = btn.getAttribute('data-sum');
+        $('#archSrc').textContent = btn.getAttribute('data-src');
+        archive.scrollTop = 0;
+      }
+      if(window.innerWidth <= 900){ closeDrawers(); }
+    });
+  });
+  $('#archBack').addEventListener('click', function(){
+    $$('.hitem').forEach(function(b){ b.classList.toggle('active', b.getAttribute('data-tid') === 'diag'); });
+    showThread();
+  });
+  $('#newChat').addEventListener('click', function(){
+    $$('.hitem').forEach(function(b){ b.classList.remove('active'); });
+    thread.hidden = true;
+    archive.hidden = false;
+    $('#archTitle').textContent = '新对话';
+    $('#archMeta').textContent = '草稿 · 未发送 · 故障诊断';
+    $('#archSum').textContent = '先描述现象，或贴一条最近执行过的命令。诊断模式会先要一条资源基线（vmstat 1 5），再决定往 CPU、内存还是块设备走。';
+    $('#archSrc').textContent = '新建后不会自动带上上一轮的诊断上下文。';
+    archive.scrollTop = 0;
+    if(window.innerWidth <= 900){ closeDrawers(); }
+  });
+
+  /* steps */
+  $$('.judge-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var body = document.getElementById(btn.getAttribute('aria-controls'));
+      var open = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!open));
+      body.hidden = open;
+    });
+  });
+
+  /* ops */
+  $$('.op').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      $('#opStatus').textContent = '已' + btn.getAttribute('data-op') + ' · 演示稿，未写入本地库';
+    });
+  });
+
+  /* reading notes + jump */
+  var noteStatus = $('#noteStatus');
+  var statusTimer = 0;
+  function status(msg){
+    noteStatus.textContent = msg;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function(){ noteStatus.textContent = '本地 · 17 篇 · 索引就绪'; }, 3200);
+  }
+  $$('.note').forEach(function(n){
+    n.addEventListener('click', function(){
+      $$('.note').forEach(function(x){ x.classList.toggle('active', x === n); });
+      status('已选中《' + n.textContent.trim() + '》· 本稿只排版了 Jenkins 正文');
+      if(window.innerWidth <= 900){ closeDrawers(); }
+    });
+  });
+  $$('[data-jump]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var el = document.getElementById(b.getAttribute('data-jump'));
+      if(!el) return;
+      var sc = $('#readScroll');
+      var cr = sc.getBoundingClientRect();
+      var er = el.getBoundingClientRect();
+      sc.scrollTo({ top: Math.max(0, sc.scrollTop + er.top - cr.top - 20), behavior: 'smooth' });
+      el.classList.remove('hl');
+      void el.offsetWidth;
+      el.classList.add('hl');
+      setTimeout(function(){ el.classList.remove('hl'); }, 1700);
+      status('已定位：' + b.getAttribute('data-label'));
+      if(window.innerWidth <= 900){ closeDrawers(); }
+    });
+  });
+  $('#copyMd').addEventListener('click', function(){ status('已复制 Markdown（演示）· 1.5 万字'); });
+  $('#verHist').addEventListener('click', function(){ status('版本历史 · 最近 5 次编辑（演示）'); });
+
+  /* modes + composer */
+  var MODES = {
+    ask: { ph: '问这台机器上的部署问题…', hint: '判断后标段落号；标不出号的不写', chips: ['备份怎么做', '端口改成 8081', 'Java 21 是硬要求吗'] },
+    diag: { ph: '描述现象，或贴一段命令输出…', hint: '命令默认只读，写操作需你确认', chips: ['构建期变慢', '磁盘写满', '服务起不来'] },
+    cmd: { ph: '要看什么、改什么？', hint: '只生成命令与参数说明，不代你执行', chips: ['查 8080 占用', '跟随 Jenkins 日志', '看初始密码'] },
+    plan: { ph: '要生成哪一类方案或清单？', hint: '执行前逐条核对，不直接上线', chips: ['生成回滚 Runbook', '生成巡检清单', '迁移到容器'] }
+  };
+  var currentMode = 'diag';
+  var quick = $('#quick');
+  var input = $('#composerInput');
+
+  function renderMode(mode){
+    var m = MODES[mode];
+    $$('.mode').forEach(function(b){
+      var on = b.getAttribute('data-mode') === mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    quick.textContent = '';
+    m.chips.forEach(function(label){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'qchip';
+      b.textContent = label;
+      b.addEventListener('click', function(){ input.value = label; input.focus(); });
+      quick.appendChild(b);
+    });
+    input.placeholder = m.ph;
+    $('#modeHint').textContent = m.hint;
+  }
+  $$('.mode').forEach(function(b){
+    b.addEventListener('click', function(){
+      currentMode = b.getAttribute('data-mode');
+      renderMode(currentMode);
+    });
+  });
+  renderMode(currentMode);
+  $$('[data-fill]').forEach(function(b){
+    b.addEventListener('click', function(){ input.value = b.getAttribute('data-fill'); input.focus(); });
+  });
+
+  function nowTime(){
+    var d = new Date();
+    var h = d.getHours(); var m = d.getMinutes();
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+  }
+
+  function appendTurn(text, reply){
+    var t = document.createElement('article');
+    t.className = 'turn';
+    var dot = document.createElement('span');
+    dot.className = 'dot user';
+    dot.setAttribute('aria-hidden','true');
+    var rail = document.createElement('div');
+    rail.className = 'railnote user';
+    var rb = document.createElement('b');
+    rb.textContent = '你';
+    var rt = document.createElement('span');
+    rt.textContent = nowTime();
+    rail.appendChild(rb); rail.appendChild(rt);
+    var body = document.createElement('div');
+    body.className = 'turn-body';
+    var p = document.createElement('p');
+    p.className = 'lead';
+    p.style.marginTop = '2px';
+    p.textContent = text;
+    body.appendChild(p);
+    t.appendChild(dot); t.appendChild(rail); t.appendChild(body);
+    thread.appendChild(t);
+
+    var a = document.createElement('article');
+    a.className = 'turn';
+    var d2 = document.createElement('span');
+    d2.className = 'dot';
+    d2.setAttribute('aria-hidden','true');
+    var r2 = document.createElement('div');
+    r2.className = 'railnote';
+    var b2 = document.createElement('b');
+    b2.textContent = '答';
+    var t2 = document.createElement('span');
+    t2.textContent = nowTime();
+    r2.appendChild(b2); r2.appendChild(t2);
+    var body2 = document.createElement('div');
+    body2.className = 'turn-body';
+    var p2 = document.createElement('p');
+    p2.className = 'lead';
+    p2.style.marginTop = '2px';
+    p2.textContent = reply;
+    body2.appendChild(p2);
+    a.appendChild(d2); a.appendChild(r2); a.appendChild(body2);
+    thread.appendChild(a);
+
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  function send(){
+    var text = input.value.trim();
+    if(!text) return;
+    if(!archive.hidden){ showThread(); }
+    var reply = '已记入诊断上下文（演示）。当前阶段仍是「定位阻塞源」：先跑 iostat -x 1 3 看 await 与 %util，再把 ps 里 D 状态那几行贴回来。';
+    if(text.indexOf('/runbook') === 0){
+      reply = '已按刚才三步生成 Runbook 草稿：确认服务 → 建资源基线 → 定位块设备与 D 状态。草稿不会自动执行，写操作仍要你逐条确认。';
+    } else if(text.indexOf('/diagnose') === 0){
+      reply = '已进入故障诊断。先给现象与一条资源基线：vmstat 1 5 的 r / b / wa / id 四列，五个采样点，别用单次瞬时值。';
+    } else if(currentMode === 'ask'){
+      reply = '已记入当前对话（演示）。知识问答只检索你的 17 篇笔记；答案里的每个判断都会标回段落号，标不出号的不写。';
+    } else if(currentMode === 'cmd'){
+      reply = '已记入当前对话（演示）。命令助手只给命令与参数说明，不代你执行；涉及写操作的命令会单独标风险等级。';
+    } else if(currentMode === 'plan'){
+      reply = '已记入当前对话（演示）。方案会拆成可执行清单，执行前逐条核对；超过 90 天未复核的 Runbook 会先标出来。';
+    }
+    appendTurn(text, reply);
+    input.value = '';
+    input.style.height = '';
+    input.focus();
+  }
+  $('#sendBtn').addEventListener('click', send);
+  input.addEventListener('keydown', function(e){
+    if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); send(); }
+  });
+  input.addEventListener('input', function(){
+    input.style.height = 'auto';
+    input.style.height = Math.min(120, input.scrollHeight) + 'px';
+  });
+
+  /* scope */
+  $$('.scope-chip').forEach(function(c){
+    c.addEventListener('click', function(){
+      $$('.scope-chip').forEach(function(x){ x.classList.toggle('active', x === c); });
+      $('#scopeLine').textContent = '当前检索：' + c.getAttribute('data-scope');
+    });
+  });
+
+  /* esc */
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    if($('.drawer-open')){ closeDrawers(); return; }
+    if(root.getAttribute('data-view') === 'work'){
+      if(!archive.hidden){ showThread(); return; }
+      setView('read');
+    }
+  });
+})();
+</script>
+</body>
+</html>

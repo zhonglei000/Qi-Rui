@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ops-kb · Jenkins 单机版部署操作文档</title>
+<style>
+:root{
+  --paper:#FFFFFF; --ink:#1A1A1A; --sub:#6B6B6B; --line:#E6E6E6; --hair:#EFEFEF;
+  --blue:#1C4F8A; --wash:#FBFBFA; --code:#F4F4F2;
+  --sans:"Noto Sans CJK SC","Noto Sans SC",system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,"Noto Sans Mono CJK SC",Menlo,Consolas,monospace;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{
+  margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:16px;line-height:1.75;display:flex;flex-direction:column;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+::selection{background:#DCE7F3}
+.num,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+code{
+  font-family:var(--mono);font-size:.86em;background:var(--code);color:#24303C;
+  border-radius:3px;padding:1px 5px;overflow-wrap:anywhere;
+}
+
+/* ── top bar ───────────────────────────────────────────── */
+.top{flex:0 0 56px;display:flex;align-items:center;gap:18px;padding:0 22px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;font-size:17px;font-weight:700;letter-spacing:-.03em;line-height:1;user-select:none}
+.brand i{width:7px;height:7px;background:var(--blue);display:inline-block;margin-right:8px;transform:translateY(-1px)}
+.search{
+  position:relative;display:flex;align-items:center;gap:9px;width:296px;height:40px;
+  border:1px solid var(--line);border-radius:4px;padding:0 10px 0 11px;transition:border-color .15s;
+}
+.search:focus-within{border-color:var(--blue)}
+.mag{width:12px;height:12px;border:1.4px solid #8A8A8A;border-radius:50%;position:relative;flex:0 0 auto}
+.mag::after{content:"";position:absolute;right:-4px;bottom:-3px;width:6px;height:1.4px;background:#8A8A8A;transform:rotate(45deg)}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;font-family:inherit;font-size:13.5px;color:var(--ink)}
+.search input::placeholder{color:#8A8A8A}
+.search kbd{font-family:var(--mono);font-size:12px;line-height:17px;color:#8A8A8A;border:1px solid var(--line);border-radius:3px;padding:0 5px}
+.links{display:flex;align-items:center;gap:2px}
+.links button{height:40px;display:inline-flex;align-items:center;padding:0 10px;border-radius:4px;font-size:13.5px;color:#333}
+.links button:hover{color:var(--blue);background:var(--wash)}
+.quota{margin-left:auto;display:flex;align-items:baseline;gap:5px;padding-left:18px;border-left:1px solid var(--line);font-size:12px;color:var(--sub);letter-spacing:.02em}
+.quota b{font-family:var(--mono);font-size:13px;font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+.quota .qs{color:#B5B5B5;font-family:var(--mono);font-size:12px}
+.quota .qd{font-family:var(--mono);font-size:12px;color:var(--sub)}
+
+/* ── shell / sidebar ───────────────────────────────────── */
+.shell{flex:1;display:flex;min-height:0}
+.side{flex:0 0 248px;width:248px;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.side-head{flex:0 0 auto;display:flex;align-items:center;gap:8px;height:46px;padding:0 18px;font-size:12px;color:var(--sub);letter-spacing:.06em}
+.side-head b{font-weight:400;font-family:var(--mono);color:#3A3A3A;font-variant-numeric:tabular-nums}
+.side-head .sp{margin-left:auto;letter-spacing:.02em;font-size:12px}
+.notes{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px 0 16px}
+.note{
+  display:block;width:100%;padding:10px 16px 10px 20px;min-height:40px;
+  border-left:2px solid transparent;font-size:13.5px;line-height:1.55;color:#2B2B2B;
+}
+.note:hover{background:#FAFAF9;color:var(--ink)}
+.note.active{background:var(--wash);border-left-color:var(--blue);color:var(--ink);font-weight:700}
+.note.flash{box-shadow:inset 0 0 0 1px var(--blue)}
+.note .badge{
+  display:inline-block;margin-right:6px;padding:0 4px;border:1px solid #C7D6E6;border-radius:3px;
+  color:var(--blue);font-size:12px;line-height:16px;vertical-align:1px;
+}
+.side-foot{flex:0 0 auto;border-top:1px solid var(--line);padding:11px 18px 12px;font-size:12px;line-height:1.5;color:var(--sub);font-family:var(--mono)}
+.side-foot span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ── reader column ─────────────────────────────────────── */
+.reader{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;position:relative}
+.reader::-webkit-scrollbar{width:11px;height:11px}
+.reader::-webkit-scrollbar-thumb{background:#DCDCDC;border:3px solid #fff;border-radius:5px}
+.reader::-webkit-scrollbar-track{background:#fff}
+.col{max-width:720px;margin-left:100px;padding:40px 0 140px}
+
+.crumb{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);min-height:20px}
+.crumb .sl{color:#C4C4C4}
+.crumb button{position:relative;font-size:13px;color:var(--sub)}
+.crumb button::after{content:"";position:absolute;inset:-10px -6px}
+.crumb button:hover{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+
+.title{font-size:28px;line-height:1.36;font-weight:700;letter-spacing:-.012em;margin:11px 0 0}
+.title-wrap{position:relative}
+
+.meta{display:flex;flex-wrap:wrap;align-items:center;margin-top:11px;font-size:13px;color:var(--sub);line-height:1.85}
+.meta b{font-family:var(--mono);font-size:12.5px;font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+.meta .src{color:#3A3A3A}
+.meta .sep{display:inline-block;width:1px;height:11px;background:var(--line);margin:0 11px;flex:0 0 auto}
+
+.tools{display:flex;align-items:center;flex-wrap:wrap;margin-top:8px;border-bottom:1px solid var(--line)}
+.tools .t{position:relative;display:inline-flex;align-items:center;height:40px;font-size:13px;color:var(--sub);padding:0 2px}
+.tools .t::after{content:"";position:absolute;inset:-2px -4px}
+.tools .t:hover{color:var(--blue)}
+.tools .dot{color:#D2D2D2;font-size:11px;margin:0 10px}
+.tools .ask{
+  display:inline-flex;align-items:center;gap:9px;height:40px;margin:7px 14px 7px 0;padding:0 13px;
+  border:1px solid var(--blue);border-radius:4px;background:#fff;color:var(--blue);
+  font-size:13px;font-weight:700;letter-spacing:.01em;
+}
+.tools .ask:hover{background:#F4F8FC}
+.tools .ask .arw{font-family:var(--mono);font-size:12px;font-weight:400;transition:transform .15s}
+.tools .ask:hover .arw{transform:translateX(2px)}
+
+/* margin apparatus */
+.marg{position:absolute;left:-58px;top:8px;font-family:var(--mono);font-size:12px;line-height:1;color:#6B6B6B;letter-spacing:.02em}
+.blk,.ans,.evzone,.qwrap,.followwrap{position:relative}
+
+/* note document */
+.doc{padding-top:26px}
+.doc p{margin:0 0 18px;font-size:16px;line-height:1.75;overflow-wrap:break-word}
+.doc h2{font-size:19px;line-height:1.45;font-weight:700;letter-spacing:-.005em;margin:32px 0 10px}
+.blk{margin:0}
+.forms{margin:2px 0 22px;border-top:1px solid var(--line)}
+.forms>div{display:grid;grid-template-columns:172px minmax(0,1fr);gap:0 24px;padding:14px 0;border-bottom:1px solid var(--line)}
+.forms dt{font-size:14.5px;font-weight:700;line-height:1.7}
+.forms dd{margin:0;font-size:15.5px;line-height:1.75;color:#2E2E2E}
+.gap{display:flex;align-items:center;gap:14px;margin:34px 0 4px;font-size:12.5px;color:#6B6B6B}
+.gap::before,.gap::after{content:"";height:1px;background:var(--line);flex:1}
+.tw{overflow-x:auto;margin:0 0 8px}
+.cmds{width:100%;border-collapse:collapse;font-size:15px}
+.cmds th{font-size:12px;font-weight:400;color:var(--sub);letter-spacing:.09em;text-align:left;padding:8px 0;border-bottom:1px solid var(--line)}
+.cmds td{padding:12px 0;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.6}
+.cmds td:first-child{width:152px;padding-right:18px;font-size:13.5px;color:var(--sub)}
+.cmds code{background:none;padding:0;font-size:13.5px;color:var(--ink)}
+
+/* jump marker */
+.jump::before{content:"";position:absolute;left:-27px;top:0;bottom:0;width:3px;background:var(--blue)}
+.loc{
+  position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:10px;
+  margin:0 0 20px;padding:9px 0 10px;background:var(--paper);border-bottom:1px solid var(--line);
+  font-size:12.5px;color:var(--blue);
+}
+.loc .tag{font-family:var(--mono);font-size:12px;line-height:17px;border:1px solid #C7D6E6;border-radius:3px;padding:0 6px;color:var(--blue)}
+.loc .loc-t{font-family:var(--mono);letter-spacing:.01em}
+
+/* ── answer page ───────────────────────────────────────── */
+.row-top{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:40px}
+.back{display:inline-flex;align-items:center;height:40px;font-size:13px;color:var(--blue);font-weight:700;letter-spacing:.01em;flex:0 0 auto}
+.back:hover{text-decoration:underline;text-underline-offset:3px}
+.qwrap{margin-top:10px}
+.qwrap .marg{top:12px;color:var(--blue)}
+.lead{margin:24px 0 0;font-size:16.5px;line-height:1.8;overflow-wrap:break-word}
+.ans h3{font-size:17px;line-height:1.5;font-weight:700;letter-spacing:-.004em;margin:30px 0 8px}
+.ans p{margin:0;font-size:16px;line-height:1.8;overflow-wrap:break-word}
+.ans .marg{top:24px}
+.method{margin:26px 0 0;font-size:13.5px;line-height:1.7;color:var(--sub);overflow-wrap:break-word}
+.cite{position:relative;top:-.42em;display:inline-block;margin-left:2px;font-family:var(--mono);font-size:13px;line-height:1;color:var(--blue);padding:0 1px;border-radius:2px}
+.cite::after{content:"";position:absolute;inset:-11px -6px}
+.cite:hover{background:#E8F0F9;text-decoration:underline}
+
+.thinking{display:flex;align-items:center;gap:14px;height:44px;margin-top:26px;font-size:13px;color:var(--sub);transition:opacity .18s}
+.thinking .bar{position:relative;display:block;width:176px;height:1px;background:var(--line);overflow:hidden}
+.thinking .bar i{position:absolute;left:0;top:0;bottom:0;width:38%;background:var(--blue);animation:seek 1.15s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes seek{0%{transform:translateX(-105%)}100%{transform:translateX(280%)}}
+
+.ansbody,.askrest{opacity:0;transition:opacity .3s ease}
+.ansbody.ready,.askrest.ready{opacity:1}
+
+.evzone{margin-top:38px;border-top:1px solid var(--line);padding-top:24px}
+.evzone .marg{top:27px}
+.evhead{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.evhead h4{font-size:13px;font-weight:700;letter-spacing:.16em;margin:0}
+.evhead .cnt{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--sub);letter-spacing:.01em}
+.ev{border:1px solid var(--line);border-radius:4px;margin-bottom:10px;background:#fff;transition:border-color .2s ease}
+.ev.flash{border-color:var(--blue)}
+.ev-row{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:13px 16px 0}
+.ev-num{flex:0 0 16px;font-family:var(--mono);font-size:12.5px;color:var(--blue)}
+.ev-title{position:relative;font-size:14.5px;font-weight:700;line-height:1.55;color:var(--ink)}
+.ev-title:hover{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.ev-title::after{content:"";position:absolute;inset:-8px -4px}
+.ev-meta{font-family:var(--mono);font-size:12px;color:var(--sub);white-space:nowrap;letter-spacing:.01em}
+.ev-toggle{margin-left:auto;display:inline-flex;align-items:center;height:40px;padding:0 2px;font-size:13px;color:var(--blue)}
+.ev-toggle:hover{text-decoration:underline;text-underline-offset:3px}
+.ev-sum{margin:0 16px 14px 42px;font-size:13px;line-height:1.65;color:var(--sub)}
+.ev-body{margin:0 16px 0 42px;border-top:1px solid var(--line);padding:13px 0 15px}
+.excerpt{
+  background:var(--wash);border:1px solid var(--line);border-radius:3px;padding:12px 14px;
+  font-family:var(--mono);font-size:13px;line-height:1.95;color:#2B2B2B;overflow-x:auto;
+}
+.ex{display:grid;grid-template-columns:128px minmax(0,1fr);gap:5px 16px;min-width:440px}
+.ex .k{color:#5F5F5F;font-size:12.5px;white-space:nowrap}
+.ex .v{white-space:pre-wrap;overflow-wrap:anywhere}
+.excerpt.prose{white-space:pre-wrap;letter-spacing:.015em}
+.ev-foot{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:12px;color:var(--sub);font-family:var(--mono)}
+.ev-foot .go{margin-left:auto;display:inline-flex;align-items:center;height:40px;padding:0;font-family:var(--sans);font-size:13px;font-weight:700;color:var(--blue);white-space:nowrap}
+.ev-foot .go:hover{text-decoration:underline;text-underline-offset:3px}
+
+.follow{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:30px;padding-top:20px;border-top:1px solid var(--line)}
+.follow .lab{font-size:12px;color:var(--sub);letter-spacing:.12em;margin-right:4px}
+.chip{display:inline-flex;align-items:center;height:40px;padding:0 15px;border:1px solid var(--line);border-radius:4px;font-size:13.5px;color:#2B2B2B;background:#fff;transition:border-color .15s,color .15s}
+.chip:hover{border-color:var(--blue);color:var(--blue)}
+.chip.saved{background:var(--wash);color:var(--sub);cursor:default}
+.chip.saved:hover{border-color:var(--line);color:var(--sub)}
+
+/* ── responsive ────────────────────────────────────────── */
+@media (max-width:1240px){
+  .col{margin-left:64px}
+  .marg{left:-46px}
+  .jump::before{left:-22px}
+}
+@media (max-width:1100px){
+  .col{margin-left:40px;padding-right:40px}
+  .marg{display:none}
+  .jump::before{left:-16px}
+  .search{width:220px}
+}
+@media (max-width:900px){
+  .top{flex:0 0 52px;gap:12px;padding:0 16px}
+  .search,.links{display:none}
+  .quota{padding-left:0;border-left:0}
+  .shell{flex-direction:column}
+  .side{width:100%;flex:0 0 auto;border-right:0;border-bottom:1px solid var(--line)}
+  .side-head,.side-foot{display:none}
+  .notes{display:flex;overflow-x:auto;overflow-y:hidden;padding:0;flex:0 0 auto}
+  .note{flex:0 0 auto;width:auto;max-width:78vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    display:flex;align-items:center;min-height:46px;padding:0 15px;border-left:0;border-bottom:2px solid transparent}
+  .note.active{order:-1;border-left:0;border-bottom-color:var(--blue)}
+  .col{margin:0;max-width:none;width:100%;padding:24px 20px 90px}
+  .title{font-size:24px;line-height:1.4}
+  .qwrap .marg,.ans .marg,.evzone .marg{display:none}
+  .lead{font-size:16px;margin-top:18px}
+  .meta{gap:2px 14px}
+  .meta .sep{display:none}
+  .ev-row{padding:12px 14px 0}
+  .ev-sum{margin:4px 14px 13px 30px}
+  .ev-body{margin:0 14px 0 30px}
+  .excerpt{font-size:12.5px;padding:11px 12px}
+  .ev-foot{flex-wrap:wrap}
+  .ev-foot .go{margin-left:0}
+  .forms>div{grid-template-columns:1fr;gap:4px}
+  .cmds td:first-child{width:118px}
+  .loc{font-size:12px;gap:8px}
+  .loc .loc-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <span class="brand"><i></i>ops-kb</span>
+  <label class="search">
+    <span class="mag" aria-hidden="true"></span>
+    <input id="q" type="text" placeholder="搜索 17 篇笔记" aria-label="搜索笔记">
+    <kbd>⌘K</kbd>
+  </label>
+  <div class="links">
+    <button id="importBtn" type="button">导入</button>
+    <button id="newBtn" type="button">新建</button>
+  </div>
+  <div class="quota"><span>今日</span><b>4</b><span class="qs">/</span><span class="qd">200</span></div>
+</header>
+
+<div class="shell">
+  <aside class="side">
+    <div class="side-head"><span>笔记</span><b>17</b><span class="sp">最近编辑</span></div>
+    <nav class="notes" id="notes" aria-label="笔记列表">
+      <button class="note" type="button" data-note="java">JAVA 项目从单体，前后端分离到微服务演进综合案例</button>
+      <button class="note" type="button" data-note="about">关于本文档</button>
+      <button class="note active" type="button" data-note="jenkins">Jenkins 单机版部署操作文档</button>
+      <button class="note" type="button" data-note="gitlab">GitLab 单机版部署操作文档</button>
+      <button class="note" type="button" data-note="saas">SaaS 标准环境搭建指南</button>
+      <button class="note" type="button" data-note="k8s135">部署Kubernetes1.35版本</button>
+      <button class="note" type="button" data-note="net">Linux 网络排障三件套</button>
+      <button class="note" type="button" data-note="aliyun">阿里云产品</button>
+      <button class="note" type="button" data-note="llm">LLM</button>
+      <button class="note" type="button" data-note="haproxy">HAProxy 与 Nginx 负载均衡选型对比</button>
+      <button class="note" type="button" data-note="oceanbase">OceanBase</button>
+      <button class="note" type="button" data-note="kernel">Linux 生产环境内核参数调优实战指南</button>
+      <button class="note" type="button" data-note="inspect">Kubernetes 集群日常巡检与健康检查实践</button>
+    </nav>
+    <div class="side-foot"><span id="status" aria-live="polite">本地 · 17 篇 · 索引就绪</span></div>
+  </aside>
+
+  <main class="reader" id="scroller">
+
+    <!-- ── note ─────────────────────────────────────────── -->
+    <div class="col view" id="noteView">
+      <div class="loc" id="noteLoc" hidden><span class="tag">定位</span><span class="loc-t"></span></div>
+      <div class="crumb"><span>笔记</span><span class="sl">/</span><span>部署</span></div>
+      <h1 class="title">Jenkins 单机版部署操作文档</h1>
+      <div class="meta">
+        <span>1.5 万字</span><i class="sep"></i>
+        <span>2026-12-05 17:34</span><i class="sep"></i>
+        <span>systemd · LTS</span>
+      </div>
+      <div class="tools">
+        <button class="ask" id="askBtn" type="button">针对本页提问<span class="arw">→</span></button>
+        <button class="t" id="copyBtn" type="button">复制为 Markdown</button>
+        <span class="dot">·</span>
+        <button class="t" id="histBtn" type="button">版本历史</button>
+      </div>
+
+      <article class="doc">
+        <section class="blk" id="p01">
+          <span class="marg">01</span>
+          <p>文档说明：本文面向在一台 Linux 服务器上部署 Jenkins 的运维人员，采用 Jenkins 官方 Linux 软件源安装方式（LTS 稳定线），由系统包管理器完成安装、升级和 systemd 服务托管。</p>
+        </section>
+
+        <section class="blk" id="p02">
+          <span class="marg">02</span>
+          <h2>部署形态</h2>
+          <p>Jenkins 的部署形态分为两种：</p>
+          <dl class="forms">
+            <div>
+              <dt>安装包方式（本文采用）</dt>
+              <dd>通过 apt/dnf 安装 jenkins 包，自动创建 jenkins 用户、注册 systemd 服务、设置 JENKINS_HOME，升级由包管理器完成，适合生产环境。</dd>
+            </div>
+            <div>
+              <dt>WAR 包方式</dt>
+              <dd>直接运行 jenkins.war，灵活但需要自行编写服务脚本，适合临时验证。</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section class="blk" id="p03">
+          <span class="marg">03</span>
+          <h2>版本与 Java</h2>
+          <p>文档不锁定具体 Jenkins 版本号，安装时默认获取 -stable 源中的最新 LTS 版本。Jenkins 对 Java 版本有强依赖，官方当前要求 Java 21 或更高版本，部署前务必先确认 Java 环境。</p>
+        </section>
+
+        <div class="gap"><span>其余章节略</span></div>
+
+        <section class="blk" id="p12">
+          <span class="marg">12</span>
+          <h2>常用命令</h2>
+          <div class="tw">
+            <table class="cmds">
+              <thead><tr><th scope="col">目的</th><th scope="col">命令</th></tr></thead>
+              <tbody>
+                <tr><td>查看服务状态</td><td><code>sudo systemctl status jenkins</code></td></tr>
+                <tr><td>实时日志</td><td><code>sudo journalctl -u jenkins -f</code></td></tr>
+                <tr><td>初始管理员密码</td><td><code>sudo cat /var/lib/jenkins/secrets/initialAdminPassword</code></td></tr>
+                <tr><td>数据目录</td><td><code>/var/lib/jenkins</code></td></tr>
+                <tr><td>查看端口占用</td><td><code>sudo ss -ltnp | grep 8080</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="blk" id="p14">
+          <span class="marg">14</span>
+          <h2>升级与备份</h2>
+          <p>手工备份需要先停止服务，再打包数据目录；升级主程序使用包管理器命令，不手工替换 war 包。手册不锁定具体版本号，升级到哪个 LTS 由 -stable 源决定。</p>
+        </section>
+      </article>
+    </div>
+
+    <!-- ── answer ───────────────────────────────────────── -->
+    <div class="col view" id="askView" hidden>
+      <div class="row-top">
+        <div class="crumb">
+          <button id="crumbNote" type="button">Jenkins 单机版部署操作文档</button>
+          <span class="sl">/</span><span>问</span>
+        </div>
+        <button class="back" id="backNote" type="button">回到笔记</button>
+      </div>
+
+      <div class="qwrap">
+        <span class="marg">问</span>
+        <h1 class="title">Jenkins 部署过程中应该注意哪些问题</h1>
+      </div>
+
+      <div class="meta">
+        <span>据</span>
+        <span class="src">《Jenkins 单机版部署操作文档》</span>
+        <span class="src">《LLM》</span>
+        <i class="sep"></i>
+        <span>发送 <b>2,458</b> 字给外部模型</span>
+        <i class="sep"></i>
+        <span>脱敏 <b>9</b> 处</span>
+        <i class="sep"></i>
+        <span>今日 <b>4</b>/200</span>
+      </div>
+
+      <div class="thinking" id="thinking">
+        <span>正在检索你的笔记</span>
+        <span class="bar"><i></i></span>
+      </div>
+
+      <div class="ansbody" id="askBody">
+        <p class="lead">Jenkins 单机版部署由系统包管理器完成安装、升级与 systemd 托管，安装这一步几乎没有变量；容易出错的是装完之后——服务是否真的起来了、凭据与数据放在哪里、端口和升级有没有留出余地。开始之前，先确认 Java 21 或更高版本，这是官方当前的硬要求。</p>
+
+        <section class="ans">
+          <span class="marg">01</span>
+          <h3>装完之后，先确认三处</h3>
+          <p>先用 <code>sudo systemctl status jenkins</code> 确认服务是 active，再用 <code>sudo journalctl -u jenkins -f</code> 跟随日志；起不来时先看日志里的第一个报错，不要急着重装。初始管理员密码只在 <code>/var/lib/jenkins/secrets/initialAdminPassword</code> 出现一次，数据目录就是 <code>/var/lib/jenkins</code>——要备份就先停服务再打包，运行时热拷的副本不完整。<button class="cite" type="button" data-cite="1" aria-label="查看证据 1">1</button></p>
+        </section>
+
+        <section class="ans">
+          <span class="marg">02</span>
+          <h3>端口与升级各留一条退路</h3>
+          <p>默认端口 8080，装完先用 <code>sudo ss -ltnp | grep 8080</code> 看有没有被占用，再决定是否改端口或监听地址。后续升级用包管理器命令完成，不要手工替换 war 包——这正是开头选择安装包方式而不是 WAR 包方式的原因：安装、升级与 systemd 托管都在同一处。<button class="cite" type="button" data-cite="1" aria-label="查看证据 1">1</button></p>
+        </section>
+
+        <p class="method">只写能落回段落的判断；没有落点的步骤没有写进来。<button class="cite" type="button" data-cite="2" aria-label="查看证据 2">2</button></p>
+      </div>
+
+      <div class="askrest" id="askRest">
+        <section class="evzone">
+          <span class="marg">证</span>
+          <div class="evhead"><h4>证据</h4><span class="cnt">2 段 · 2 篇笔记</span></div>
+
+          <article class="ev" id="ev1">
+            <div class="ev-row">
+              <span class="ev-num">1</span>
+              <button class="ev-title" type="button" data-jump="p12" data-label="证据 #1 · 段 12 · 常用命令">《Jenkins 单机版部署操作文档》</button>
+              <span class="ev-meta">段 12 · 1,142 字</span>
+              <button class="ev-toggle" type="button" aria-expanded="false">展开</button>
+            </div>
+            <p class="ev-sum">部署后的状态确认、初始密码、数据目录与端口占用，一组命令。</p>
+            <div class="ev-body" hidden>
+              <div class="excerpt">
+                <div class="ex">
+                  <span class="k">查看服务状态</span><span class="v">sudo systemctl status jenkins</span>
+                  <span class="k">实时日志</span><span class="v">sudo journalctl -u jenkins -f</span>
+                  <span class="k">初始管理员密码</span><span class="v">sudo cat /var/lib/jenkins/secrets/initialAdminPassword</span>
+                  <span class="k">数据目录</span><span class="v">/var/lib/jenkins</span>
+                  <span class="k">查看端口占用</span><span class="v">sudo ss -ltnp | grep 8080</span>
+                </div>
+              </div>
+              <div class="ev-foot">
+                <span>段 12 / 共 1,142 字</span>
+                <button class="go" type="button" data-jump="p12" data-label="证据 #1 · 段 12 · 常用命令">跳回笔记 §12 →</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="ev" id="ev2">
+            <div class="ev-row">
+              <span class="ev-num">2</span>
+              <button class="ev-title" type="button" data-jump="l03" data-open="llm" data-label="证据 #2 · 段 03">《LLM》</button>
+              <span class="ev-meta">段 03 · 1,059 字</span>
+              <button class="ev-toggle" type="button" aria-expanded="false">展开</button>
+            </div>
+            <p class="ev-sum">为什么每个判断都要落回段落：只给命中的段落，标不出号的判断不写。</p>
+            <div class="ev-body" hidden>
+              <div class="excerpt prose">把整篇笔记丢给模型是最省事也最危险的做法：上下文越长，越难指出答案出自哪一段。可行的办法是先检索，只把命中的段落交给模型，并要求它在每个判断后面标出段落号——标不出号的判断，就是没有依据的判断。</div>
+              <div class="ev-foot">
+                <span>段 03 · 此处为命中句，共 1,059 字</span>
+                <button class="go" type="button" data-jump="l03" data-open="llm" data-label="证据 #2 · 段 03">在《LLM》中打开 →</button>
+              </div>
+            </div>
+          </article>
+        </section>
+
+        <div class="follow">
+          <span class="lab">接着问</span>
+          <button class="chip" type="button" data-jump="p14" data-label="追问「备份怎么做」· 已定位 §14">备份怎么做</button>
+          <button class="chip" type="button" data-jump="p12" data-label="追问「端口改成 8081」· 已定位 §12">端口改成 8081</button>
+          <button class="chip" type="button" id="saveChip">存成笔记</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── other note (cross-reference target) ──────────── -->
+    <div class="col view" id="llmView" hidden>
+      <div class="loc" id="llmLoc" hidden><span class="tag">定位</span><span class="loc-t">证据 #2 · 段 03</span></div>
+      <div class="row-top">
+        <div class="crumb"><span>笔记</span><span class="sl">/</span><span>LLM</span></div>
+        <button class="back" id="backJenkins" type="button">回到 Jenkins</button>
+      </div>
+      <h1 class="title">LLM</h1>
+      <div class="meta"><span>110 万字</span><i class="sep"></i><span>LLM 学习笔记</span><i class="sep"></i><span>段 03 · 本次引用 1,059 字</span></div>
+      <article class="doc" style="padding-top:30px">
+        <section class="blk" id="l03">
+          <span class="marg">03</span>
+          <h2>检索优先，段落可指</h2>
+          <p>把整篇笔记丢给模型是最省事也最危险的做法：上下文越长，越难指出答案出自哪一段。可行的办法是先检索，只把命中的段落交给模型，并要求它在每个判断后面标出段落号——标不出号的判断，就是没有依据的判断。</p>
+          <p>这一节共 1,059 字，上面是本次问答命中的句子。</p>
+        </section>
+      </article>
+    </div>
+
+  </main>
+</div>
+
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var scroller = $('#scroller');
+  var views = { note: $('#noteView'), ask: $('#askView'), llm: $('#llmView') };
+  var statusEl = $('#status');
+  var DEFAULT_STATUS = '本地 · 17 篇 · 索引就绪';
+  var statusTimer = 0;
+  var lastNoteScroll = 0;
+  var askRun = 0;
+
+  function setStatus(msg, hold){
+    statusEl.textContent = msg;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(function(){ statusEl.textContent = DEFAULT_STATUS; }, hold || 2400);
+  }
+
+  function show(name, reset){
+    Object.keys(views).forEach(function(k){ views[k].hidden = (k !== name); });
+    if (reset !== false) scroller.scrollTop = 0;
+  }
+
+  function setActive(key){
+    $$('.note').forEach(function(n){ n.classList.toggle('active', n.dataset.note === key); });
+  }
+
+  function clearMarks(){
+    $$('.jump').forEach(function(n){ n.classList.remove('jump'); });
+    $$('.loc').forEach(function(n){ n.hidden = true; });
+  }
+
+  function ask(){
+    clearMarks();
+    lastNoteScroll = scroller.scrollTop;
+    show('ask');
+    var run = ++askRun;
+    $('#askBody').classList.remove('ready');
+    $('#askRest').classList.remove('ready');
+    $('#thinking').hidden = false;
+    $('#thinking').style.opacity = '1';
+    setTimeout(function(){
+      if (run !== askRun) return;
+      $('#thinking').hidden = true;
+      $('#askBody').classList.add('ready');
+      $('#askRest').classList.add('ready');
+    }, 520);
+  }
+
+  function backToNote(){
+    show('note', false);
+    setActive('jenkins');
+    requestAnimationFrame(function(){ scroller.scrollTop = lastNoteScroll; });
+  }
+
+  function jumpTo(id, label){
+    var el = document.getElementById(id);
+    if (!el) return;
+    var view = el.closest('.view');
+    var isLlm = view && view.id === 'llmView';
+    if (isLlm) { setActive('llm'); show('llm'); }
+    else { setActive('jenkins'); show('note'); }
+
+    $$('.jump').forEach(function(n){ n.classList.remove('jump'); });
+    el.classList.add('jump');
+
+    var loc = view.querySelector('.loc');
+    if (loc){
+      loc.hidden = false;
+      var t = loc.querySelector('.loc-t');
+      if (t) t.textContent = label || '';
+    }
+    requestAnimationFrame(function(){
+      var top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 88;
+      scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    });
+  }
+
+  function setEv(card, open){
+    if (!card) return;
+    var body = card.querySelector('.ev-body');
+    var btn = card.querySelector('.ev-toggle');
+    body.hidden = !open;
+    btn.textContent = open ? '收起' : '展开';
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+
+  $('#askBtn').addEventListener('click', ask);
+  $('#backNote').addEventListener('click', backToNote);
+  $('#crumbNote').addEventListener('click', backToNote);
+  $('#backJenkins').addEventListener('click', function(){ setActive('jenkins'); show('note'); });
+
+  $$('.cite').forEach(function(c){
+    c.addEventListener('click', function(){
+      var card = document.getElementById('ev' + c.dataset.cite);
+      setEv(card, true);
+      card.classList.add('flash');
+      setTimeout(function(){ card.classList.remove('flash'); }, 1200);
+      requestAnimationFrame(function(){
+        var top = card.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 110;
+        scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      });
+    });
+  });
+
+  $$('.ev-toggle').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var card = btn.closest('.ev');
+      setEv(card, btn.getAttribute('aria-expanded') !== 'true');
+    });
+  });
+
+  $$('[data-jump]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      jumpTo(btn.dataset.jump, btn.dataset.label);
+    });
+  });
+
+  $$('.note').forEach(function(n){
+    n.addEventListener('click', function(){
+      var key = n.dataset.note;
+      if (key === 'jenkins') { setActive('jenkins'); show('note'); return; }
+      if (key === 'llm') { setActive('llm'); show('llm'); return; }
+      n.classList.add('flash');
+      setTimeout(function(){ n.classList.remove('flash'); }, 700);
+      setStatus('《' + n.textContent.trim() + '》未载入正文 · 本页演示 Jenkins 与 LLM');
+    });
+  });
+
+  var saveChip = $('#saveChip');
+  saveChip.addEventListener('click', function(){
+    if (saveChip.dataset.saved === '1') return;
+    saveChip.dataset.saved = '1';
+    saveChip.classList.add('saved');
+    saveChip.textContent = '已存为笔记';
+    var item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'note';
+    item.dataset.note = 'saved';
+    item.innerHTML = '<span class="badge">新</span>问：Jenkins 部署过程中应该注意哪些问题';
+    item.addEventListener('click', function(){
+      setStatus('已归档 · 问：Jenkins 部署过程中应该注意哪些问题');
+    });
+    $('#notes').prepend(item);
+    setStatus('已存为笔记 · 问：Jenkins 部署过程中应该注意哪些问题');
+  });
+
+  $('#copyBtn').addEventListener('click', function(){
+    var md = '# Jenkins 单机版部署操作文档\n\n' + $$('#noteView .doc p').map(function(p){ return p.textContent; }).join('\n\n');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(md).catch(function(){});
+    } catch (e) {}
+    var b = $('#copyBtn');
+    var old = b.textContent;
+    b.textContent = '已复制 1.5 万字';
+    setTimeout(function(){ b.textContent = old; }, 1600);
+  });
+
+  $('#histBtn').addEventListener('click', function(){
+    setStatus('版本历史 · 每次保存自动留存，可回滚到任一版本', 2600);
+  });
+  $('#importBtn').addEventListener('click', function(){
+    setStatus('导入 · 拖入 .md 文件或粘贴纯文本', 2600);
+  });
+  $('#newBtn').addEventListener('click', function(){
+    setStatus('新建 · 在当前目录创建一篇 .md 笔记', 2600);
+  });
+
+  var qInput = $('#q');
+  qInput.addEventListener('input', function(){
+    var v = qInput.value.trim().toLowerCase();
+    var shown = 0;
+    $$('.note').forEach(function(n){
+      var hit = !v || n.textContent.toLowerCase().indexOf(v) > -1;
+      n.hidden = !hit;
+      if (hit) shown++;
+    });
+    setStatus(v ? ('搜索「' + qInput.value.trim() + '」· ' + shown + ' 篇命中') : DEFAULT_STATUS, 2600);
+  });
+
+  document.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')){
+      e.preventDefault();
+      qInput.focus();
+    }
+  });
+})();
+</script>
+</body>
+</html>

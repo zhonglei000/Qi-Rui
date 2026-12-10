@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ops-kb · 问这一页</title>
+<style>
+:root{
+  --ink:#0A0A0B; --gold:#C9A227;
+  --tx:#E9E6E1; --ans:#BDB8B0; --ter:#7D786F; --hair:#232323; --drawer:#121214;
+  --r-ink:#141210; --r-2:#3F3B35; --r-3:#5C574F; --r-meta:#6B665E;
+  --r-hair:#E4E1D9; --shelf:#FBFAF7;
+  --serif:"Noto Serif CJK SC","Songti SC",serif;
+  --sans:"Noto Sans CJK SC","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mono:ui-monospace,"Noto Sans Mono CJK SC",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#fff;color:var(--r-ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body.gallery-on{overflow:hidden;background:var(--ink)}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:1px solid var(--gold);outline-offset:3px}
+
+/* ── A · 阅读态 ───────────────────────────────────────── */
+#read{display:flex;min-height:100vh;opacity:1;transition:opacity .5s ease}
+body.gallery-on #read{opacity:0;pointer-events:none}
+.shelf{flex:0 0 248px;width:248px;height:100vh;overflow-y:auto;background:var(--shelf);
+  border-right:1px solid var(--r-hair);padding:30px 0 40px}
+.shelf-head{padding:0 22px 22px;border-bottom:1px solid var(--r-hair);margin-bottom:14px}
+.brand{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--r-meta)}
+.shelf-sub{font-family:var(--mono);font-size:12px;color:var(--r-meta);margin-top:8px;letter-spacing:.04em}
+.notes{list-style:none;margin:0;padding:0}
+.notes li{margin:0}
+.note{display:flex;gap:10px;width:100%;text-align:left;padding:10px 18px 10px 20px;min-height:44px;
+  border-left:2px solid transparent;color:var(--r-3);transition:background .2s,color .2s}
+.note:hover{background:#F4F1EA;color:var(--r-ink)}
+.note .idx{font-family:var(--mono);font-size:12px;line-height:1.6;color:#9A948A;flex:0 0 20px}
+.note .ttl{font-size:14px;line-height:1.5}
+.note[aria-current="page"]{border-left-color:var(--r-ink);background:#F2EFE8;color:var(--r-ink)}
+.note[aria-current="page"] .idx{color:var(--r-ink)}
+
+.paper-scroll{flex:1 1 auto;height:100vh;overflow-y:auto}
+.paper{max-width:720px;margin:0 auto;padding:34px 0 140px;position:relative}
+.paper-top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:40px}
+.crumb{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--r-meta)}
+.ask{display:inline-flex;align-items:center;gap:10px;height:40px;padding:0 14px;
+  border:1px solid var(--r-ink);font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--r-ink);
+  transition:background .2s,color .2s}
+.ask:hover{background:var(--r-ink);color:#fff}
+.ask .kbd{font-size:12px;letter-spacing:.04em;opacity:.6}
+h1{font-family:var(--serif);font-weight:400;font-size:36px;line-height:1.35;letter-spacing:.01em;margin:0 0 14px}
+.note-meta{font-family:var(--mono);font-size:12px;color:var(--r-meta);letter-spacing:.04em;margin-bottom:34px;
+  padding-bottom:22px;border-bottom:1px solid var(--r-hair)}
+.doc p{font-family:var(--serif);font-size:16px;line-height:2;color:#26241F;margin:0 0 22px}
+.doc p.lead::first-letter{font-size:1em}
+.seg{position:relative;margin:30px 0 30px;padding:2px 0 2px 0;transition:background .35s}
+.seg-label{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:#8A857C;margin-bottom:10px}
+.cmds{border-top:1px solid #DCD8CF}
+.cmds .row{display:grid;grid-template-columns:126px minmax(0,1fr);gap:16px;padding:11px 0;
+  border-bottom:1px solid #E8E5DD;align-items:baseline}
+.cmds .k{font-size:14px;color:var(--r-3)}
+.cmds code{font-family:var(--mono);font-size:12.5px;line-height:1.7;color:#1E1C18;word-break:break-word}
+.seg.hit{padding-left:14px;background:#F3F1EA}
+.seg.hit::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--r-ink)}
+p.hit{padding-left:14px;border-left:2px solid var(--r-ink);background:#F3F1EA;transition:background .35s}
+
+/* ── B · 展签态 ───────────────────────────────────────── */
+#gallery{position:fixed;inset:0;z-index:60;background:var(--ink);color:var(--tx);
+  opacity:0;visibility:hidden;transition:opacity .5s ease,visibility 0s linear .5s}
+body.gallery-on #gallery{opacity:1;visibility:visible;transition:opacity .5s ease,visibility 0s}
+.g-head{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;
+  padding:30px 48px 0;font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--ter)}
+.g-head .right{text-align:right;line-height:1.9}
+.g-main{height:calc(100vh - 68px);overflow-y:auto;padding:104px 40px 120px}
+.stage{max-width:760px;margin:0 auto}
+.eyebrow{display:flex;justify-content:space-between;align-items:baseline;gap:20px;
+  font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--ter)}
+.eyebrow .scope{letter-spacing:.06em;text-transform:none}
+.gold-rule{width:44px;height:1px;background:var(--gold);margin:20px 0 28px}
+#qtext{font-family:var(--serif);font-weight:400;font-size:40px;line-height:1.35;letter-spacing:.01em;
+  color:var(--tx);margin:0 0 40px;max-width:740px}
+.answer p{font-family:var(--sans);font-size:17px;line-height:1.9;color:var(--ans);margin:0 0 20px;max-width:720px}
+.answer p:first-child{color:#C8C3BB}
+.answer{max-height:900px;overflow:hidden;transition:opacity .25s ease,max-height .45s ease}
+.answer.gone{max-height:0;opacity:0;margin:0}
+.stage{transition:transform .4s cubic-bezier(.25,.8,.3,1)}
+@media (min-width:901px){
+  body.drawer-on .stage{transform:translateX(-160px)}
+  .stage .exhibit{display:grid;grid-template-columns:1fr auto 1fr;column-gap:18px}
+  .stage .exhibit .chip:last-of-type{justify-self:end;text-align:right}
+}
+.save-row{display:flex;justify-content:flex-end;margin:8px 0 34px}
+.save{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--ter);min-height:40px;padding:0 2px}
+.save:hover{color:var(--tx)}
+.exhibit{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;border-top:1px solid var(--hair);padding-top:14px}
+.chip{min-height:40px;font-family:var(--mono);font-size:12px;letter-spacing:.03em;color:#9C968C;
+  text-align:left;padding:10px 0;border-bottom:1px solid transparent;transition:color .2s,border-color .2s}
+.chip:hover{color:var(--tx);border-bottom-color:#3A3A3A}
+.chip[aria-expanded="true"]{color:var(--tx);border-bottom-color:var(--gold)}
+.dotx{flex:0 0 6px;width:6px;height:6px;border-radius:3px;background:var(--gold)}
+.g-foot{position:fixed;left:0;right:0;bottom:0;height:68px;z-index:61;background:var(--ink);
+  border-top:1px solid var(--hair);display:flex;align-items:center;justify-content:space-between;
+  padding:0 48px;font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--ter)}
+.fbtn{min-height:40px;padding:0 2px;color:var(--tx);letter-spacing:.06em}
+.fbtn:hover{text-decoration:underline;text-underline-offset:7px;text-decoration-thickness:1px}
+.fmid{color:var(--ter);letter-spacing:.06em}
+
+/* 展签亮相 */
+.reveal{opacity:0;transform:translateY(8px);transition:opacity .45s ease,transform .6s cubic-bezier(.2,.7,.2,1)}
+#gallery.ready .reveal{opacity:1;transform:none}
+.thinking{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--ter);
+  padding:6px 0 28px;transition:opacity .3s}
+#gallery.ready .thinking{opacity:0;pointer-events:none}
+#gallery:not(.ready) .answer,#gallery:not(.ready) .exhibit,#gallery:not(.ready) .save-row{opacity:0}
+.dim{opacity:0!important;transform:none!important;transition:opacity .22s ease!important;transition-delay:0s!important}
+.ghost{opacity:.24!important;transform:none!important;transition:opacity .35s ease!important;transition-delay:0s!important}
+.askline{max-height:0;overflow:hidden;opacity:0;transition:opacity .3s ease,max-height .35s ease}
+.askline.on{max-height:120px;opacity:1}
+.askline .lead{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--ter);margin-bottom:14px}
+#askInput{width:100%;background:transparent;border:0;border-bottom:1px solid #3A3A3A;color:var(--tx);
+  font-family:var(--mono);font-size:17px;letter-spacing:.02em;padding:0 0 14px;outline:none;height:44px}
+#askInput::placeholder{color:#5E5A53}
+#askInput:focus{border-bottom-color:var(--gold)}
+
+/* 原文窄条 */
+#drawer{position:fixed;top:0;right:0;bottom:68px;width:min(480px,100vw);z-index:80;background:var(--drawer);
+  border-left:1px solid var(--hair);transform:translateX(102%);transition:transform .32s cubic-bezier(.25,.8,.3,1);
+  display:flex;flex-direction:column}
+#drawer.open{transform:none}
+.d-head{display:flex;align-items:center;justify-content:space-between;padding:18px 24px 0;
+  font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--ter)}
+.d-close{width:40px;height:40px;font-size:20px;line-height:1;color:var(--ter);letter-spacing:0}
+.d-close:hover{color:var(--tx)}
+.d-body{flex:1 1 auto;overflow-y:auto;padding:18px 24px 24px}
+.d-title{font-family:var(--serif);font-size:22px;line-height:1.5;color:var(--tx);margin:0 0 10px;font-weight:400}
+.d-meta{font-family:var(--mono);font-size:12px;line-height:1.8;color:var(--ter);letter-spacing:.04em;margin-bottom:22px}
+.d-pre{font-family:var(--mono);font-size:13px;line-height:1.95;color:#C6C1B9;white-space:pre-wrap;word-break:break-word;
+  margin:0;padding:16px 0 16px 16px;border-left:1px solid var(--hair)}
+.d-note{font-family:var(--mono);font-size:12px;line-height:1.9;color:#6E6A62;margin-top:18px;letter-spacing:.03em}
+.d-foot{border-top:1px solid var(--hair);padding:14px 24px}
+.d-jump{width:100%;min-height:44px;text-align:left;font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--tx)}
+.d-jump:hover{color:var(--gold)}
+
+/* toast */
+#toast{position:fixed;left:50%;bottom:86px;transform:translate(-50%,10px);z-index:90;opacity:0;pointer-events:none;
+  background:#17171A;border:1px solid #2C2C2C;color:#E9E6E1;font-family:var(--mono);font-size:12px;
+  letter-spacing:.04em;padding:12px 16px;max-width:min(560px,calc(100vw - 32px));transition:opacity .25s,transform .25s}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:900px){
+  #read{display:block;min-height:0}
+  .shelf{width:auto;height:auto;max-height:220px;border-right:0;border-bottom:1px solid var(--r-hair);padding:20px 0 16px}
+  .shelf-head{padding:0 20px 16px;margin-bottom:8px}
+  .note{padding:10px 16px 10px 18px}
+  .paper-scroll{height:auto;overflow:visible}
+  .paper{padding:24px 20px 80px;max-width:100%}
+  .paper-top{margin-bottom:26px;flex-wrap:wrap}
+  h1{font-size:27px}
+  .doc p{font-size:15px;line-height:1.95}
+  .cmds .row{grid-template-columns:1fr;gap:4px}
+  .g-head{padding:20px 20px 0}
+  .g-main{padding:64px 20px 96px;height:calc(100vh - 64px)}
+  #qtext{font-size:28px;margin-bottom:22px;line-height:1.4}
+  .answer p{font-size:15px;line-height:1.85;margin-bottom:14px}
+  .save-row{margin:2px 0 22px}
+  .g-foot{padding:0 16px;height:64px;font-size:12px;letter-spacing:.02em}
+  .eyebrow{font-size:12px;letter-spacing:.08em}
+  .chip{font-size:12px}
+  #askInput{font-size:16px}
+  #drawer{bottom:64px}
+  .d-body{padding:18px 20px 20px}
+  .d-head{padding:14px 16px 0}
+  .d-foot{padding:12px 16px}
+}
+</style>
+</head>
+<body>
+
+<!-- A · 阅读态 -->
+<section id="read" aria-label="阅读">
+  <aside class="shelf">
+    <div class="shelf-head">
+      <div class="brand">ops-kb</div>
+      <div class="shelf-sub">17 篇 · 私藏 · 只读本机</div>
+    </div>
+    <ul class="notes">
+      <li><button class="note"><span class="idx">01</span><span class="ttl">JAVA 项目从单体，前后端分离到微服务演进综合案例</span></button></li>
+      <li><button class="note"><span class="idx">02</span><span class="ttl">关于本文档</span></button></li>
+      <li><button class="note" aria-current="page"><span class="idx">03</span><span class="ttl">Jenkins 单机版部署操作文档</span></button></li>
+      <li><button class="note"><span class="idx">04</span><span class="ttl">GitLab 单机版部署操作文档</span></button></li>
+      <li><button class="note"><span class="idx">05</span><span class="ttl">SaaS 标准环境搭建指南</span></button></li>
+      <li><button class="note"><span class="idx">06</span><span class="ttl">部署Kubernetes1.35版本</span></button></li>
+      <li><button class="note"><span class="idx">07</span><span class="ttl">Linux 网络排障三件套</span></button></li>
+      <li><button class="note"><span class="idx">08</span><span class="ttl">阿里云产品</span></button></li>
+      <li><button class="note"><span class="idx">09</span><span class="ttl">LLM</span></button></li>
+      <li><button class="note"><span class="idx">10</span><span class="ttl">HAProxy 与 Nginx 负载均衡选型对比</span></button></li>
+      <li><button class="note"><span class="idx">11</span><span class="ttl">OceanBase</span></button></li>
+      <li><button class="note"><span class="idx">12</span><span class="ttl">Linux 生产环境内核参数调优实战指南</span></button></li>
+      <li><button class="note"><span class="idx">13</span><span class="ttl">Kubernetes 集群日常巡检与健康检查实践</span></button></li>
+    </ul>
+  </aside>
+
+  <div class="paper-scroll" id="paperScroll">
+    <article class="paper">
+      <div class="paper-top">
+        <div class="crumb">运维手册 / 第 03 篇</div>
+        <button class="ask" id="askBtn">问这一页<span class="kbd">⌘J</span></button>
+      </div>
+      <h1>Jenkins 单机版部署操作文档</h1>
+      <div class="note-meta">2026-12-05 17:34 · 1.5 万字 · 版本 7</div>
+
+      <div class="doc">
+        <p class="lead">文档说明：本文面向在一台 Linux 服务器上部署 Jenkins 的运维人员，采用 Jenkins 官方 Linux 软件源安装方式（LTS 稳定线），由系统包管理器完成安装、升级和 systemd 服务托管。</p>
+        <p>Jenkins 的部署形态分为两种：安装包方式（本文采用）——通过 apt/dnf 安装 jenkins 包，自动创建 jenkins 用户、注册 systemd 服务、设置 JENKINS_HOME，升级由包管理器完成，适合生产环境。WAR 包方式——直接运行 jenkins.war，灵活但需要自行编写服务脚本，适合临时验证。</p>
+        <p>文档不锁定具体 Jenkins 版本号，安装时默认获取 stable 源中的最新 LTS 版本。Jenkins 对 Java 版本有强依赖，官方当前要求 Java 21 或更高版本，部署前务必先确认 Java 环境。</p>
+        <p>装完之后先核对的几件事，都在这张表里。命令都在目标机上执行，不依赖跳板机上的任何缓存。</p>
+
+        <div class="seg" id="seg12">
+          <div class="seg-label">段 12 · 部署后核对</div>
+          <div class="cmds">
+            <div class="row"><span class="k">查看服务状态</span><code>sudo systemctl status jenkins</code></div>
+            <div class="row"><span class="k">实时日志</span><code>sudo journalctl -u jenkins -f</code></div>
+            <div class="row"><span class="k">初始管理员密码</span><code>sudo cat /var/lib/jenkins/secrets/initialAdminPassword</code></div>
+            <div class="row"><span class="k">数据目录</span><code>/var/lib/jenkins</code></div>
+            <div class="row"><span class="k">查看端口占用</span><code>sudo ss -ltnp | grep 8080</code></div>
+          </div>
+        </div>
+
+        <p id="p5">手工备份需要先停止服务再打包数据目录，运行中直接拷走拿到的不是静止状态；升级主程序只使用包管理器命令，不手工替换二进制文件。</p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- B · 展签态 -->
+<section id="gallery" aria-label="展签" aria-hidden="true">
+  <div class="g-head">
+    <div>ops-kb</div>
+    <div class="right">今日 4/200<br>仅据自藏 17 篇</div>
+  </div>
+
+  <div class="g-main" id="gMain">
+    <div class="stage">
+      <div class="eyebrow reveal">
+        <span>问 <span id="qno">03</span> · <span id="qtime">2026-12-05 21:04</span></span>
+        <span class="scope">只读你的笔记</span>
+      </div>
+      <div class="gold-rule reveal"></div>
+      <div class="thinking" id="thinking">正在读你的笔记…</div>
+      <h2 id="qtext" class="reveal">Jenkins 部署过程中应该注意哪些问题</h2>
+      <div class="answer reveal" id="answer"></div>
+      <div class="askline" id="askline">
+        <div class="lead">接着问 · 接在问 <span id="qno2">03</span> 之后</div>
+        <input id="askInput" type="text" placeholder="接着问…" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="save-row reveal"><button class="save" id="saveBtn">存为笔记 ↗</button></div>
+      <div class="exhibit reveal">
+        <button class="chip" data-src="jenkins" aria-expanded="false">据《Jenkins 单机版部署操作文档》段 12 · 1,142 字</button>
+        <span class="dotx" aria-hidden="true"></span>
+        <button class="chip" data-src="llm" aria-expanded="false">据《LLM》段 03 · 1,059 字</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="g-foot">
+    <button class="fbtn" id="prevBtn">← 上一问</button>
+    <div class="fmid">发送 2,458 字 · 脱敏 9 处</div>
+    <button class="fbtn" id="nextBtn">追问 →</button>
+  </footer>
+</section>
+
+<!-- 原文窄条 -->
+<aside id="drawer" aria-hidden="true" aria-label="原文">
+  <div class="d-head">
+    <span id="dKind">原文 · 段 12</span>
+    <button class="d-close" id="dClose" aria-label="关闭">×</button>
+  </div>
+  <div class="d-body">
+    <h3 class="d-title" id="dTitle">Jenkins 单机版部署操作文档</h3>
+    <div class="d-meta" id="dMeta"></div>
+    <pre class="d-pre" id="dPre"></pre>
+    <div class="d-note" id="dNote"></div>
+  </div>
+  <div class="d-foot"><button class="d-jump" id="dJump">跳到正文 · 段 12 →</button></div>
+</aside>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  var body = document.body;
+  var gallery = document.getElementById('gallery');
+  var draw = document.getElementById('drawer');
+  var gMain = document.getElementById('gMain');
+  var qtext = document.getElementById('qtext');
+  var answer = document.getElementById('answer');
+  var askline = document.getElementById('askline');
+  var askInput = document.getElementById('askInput');
+  var saveBtn = document.getElementById('saveBtn');
+  var toastEl = document.getElementById('toast');
+  var paperScroll = document.getElementById('paperScroll');
+  var timers = [];
+  var current = 0;
+  var drawerSrc = null;
+  var saved = {};
+
+  var SLIDES = [
+    {
+      no:'03', time:'2026-12-05 21:04',
+      q:'Jenkins 部署过程中应该注意哪些问题',
+      paras:[
+        '结论：采用安装包方式装上之后，真正要盯的是四件事——服务是否在跑、日志在哪里、初始密码在哪里、端口有没有被占。这四件在部署当天核一遍，后面排障就少翻一次文档。',
+        '顺序上先看服务状态，再跟日志。sudo systemctl status jenkins 确认单元是 active；反复调试用 sudo journalctl -u jenkins -f；初始管理员密码在 /var/lib/jenkins/secrets/initialAdminPassword；8080 起不来就用 sudo ss -ltnp | grep 8080 查占用，必要时改端口或监听地址。',
+        '两条容易漏的边界：手工备份必须先停服务再打包 /var/lib/jenkins，运行中直接拷走拿到的不一定是静止状态；升级主程序只用包管理器命令，不手工替换二进制，systemd 单元与 JENKINS_HOME 的归属才不会被绕开。'
+      ]
+    },
+    {
+      no:'04', time:'2026-12-05 21:06',
+      q:'手工备份和升级要注意什么',
+      paras:[
+        '结论：备份只有一种可靠姿势——先停服务，再打包 /var/lib/jenkins；升级只有一种姿势——交给包管理器，不手工替换 WAR 或二进制。',
+        '停服务后打包，拿到的是静止状态的数据目录；运行中直接拷，插件与构建记录可能对不上。升级走 apt/dnf 时，jenkins 用户、systemd 单元、JENKINS_HOME 的归属都由包管理器维持。',
+        '两件事都放在维护窗口里做，并且先确认这份备份可读——升级不成功时，回滚依赖的就是它。'
+      ]
+    }
+  ];
+
+  var SOURCES = {
+    jenkins:{
+      kind:'原文 · 段 12',
+      title:'Jenkins 单机版部署操作文档',
+      meta:'2026-12-05 17:34 · 1,142 字 · 本库第 03 篇',
+      lines:'| 目的 | 命令 |\n查看服务状态      sudo systemctl status jenkins\n实时日志          sudo journalctl -u jenkins -f\n初始管理员密码    sudo cat /var/lib/jenkins/secrets/initialAdminPassword\n数据目录          /var/lib/jenkins\n查看端口占用      sudo ss -ltnp | grep 8080',
+      note:'这一段是答案的 #1 依据：整段被送入模型，未裁剪。',
+      jump:'seg12',
+      jumpLabel:'跳到正文 · 段 12 →'
+    },
+    llm:{
+      kind:'旁证 · 段 03',
+      title:'LLM',
+      meta:'2026-11-30 21:40 · 1,059 字 · 本库第 09 篇',
+      lines:'升级由包管理器完成，不手工替换二进制。\n手工备份需停止服务后打包数据目录。',
+      note:'旁证：与本问共享「包管理器 / 服务的归属」这一口径，只核术语，不复述正文。',
+      jump:'p5',
+      jumpLabel:'跳到正文 · 段 40 →'
+    }
+  };
+
+  function later(fn, ms){ var t = setTimeout(fn, ms); timers.push(t); return t; }
+  function clearTimers(){ timers.forEach(clearTimeout); timers = []; }
+
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add('on');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function(){ toastEl.classList.remove('on'); }, 1900);
+  }
+
+  function renderSlide(i){
+    var s = SLIDES[i];
+    [qtext, answer, document.querySelector('.save-row'), document.querySelector('.exhibit'), askline].forEach(function(el){
+      if(el) el.classList.remove('dim');
+    });
+    answer.classList.remove('gone');
+    qtext.classList.remove('ghost');
+    askline.classList.remove('on');
+    document.getElementById('qno').textContent = s.no;
+    document.getElementById('qno2').textContent = SLIDES[Math.max(0,i-1)].no;
+    document.getElementById('qtime').textContent = s.time;
+    qtext.textContent = s.q;
+    answer.innerHTML = s.paras.map(function(p){ return '<p>' + p + '</p>'; }).join('');
+    saveBtn.textContent = saved[s.no] ? '已存 · 问 ' + s.no : '存为笔记 ↗';
+    current = i;
+  }
+
+  function openGallery(){
+    if(body.classList.contains('gallery-on')){
+      if(draw.classList.contains('open')) closeDrawer();
+      return;
+    }
+    renderSlide(current);
+    body.classList.add('gallery-on');
+    gallery.setAttribute('aria-hidden','false');
+    gMain.scrollTop = 0;
+    clearTimers();
+    later(function(){ gallery.classList.add('ready'); }, 470);
+    later(function(){ document.getElementById('askBtn').blur(); }, 60);
+  }
+
+  function closeGallery(){
+    gallery.classList.remove('ready');
+    body.classList.remove('gallery-on');
+    gallery.setAttribute('aria-hidden','true');
+    closeDrawer();
+  }
+
+  function startFollowup(){
+    closeDrawer();
+    if(current >= SLIDES.length - 1){
+      renderSlide(1);
+    }
+    qtext.classList.add('ghost');
+    document.querySelector('.save-row').classList.add('dim');
+    document.querySelector('.exhibit').classList.add('dim');
+    answer.classList.add('gone');
+    later(function(){
+      askline.classList.add('on');
+      askInput.value = '';
+      askInput.focus();
+    }, 260);
+  }
+
+  function submitFollowup(){
+    var v = askInput.value.trim();
+    var target = (current === 0) ? 1 : 0;
+    var q = v || SLIDES[target].q;
+    renderSlide(target);
+    if(v) qtext.textContent = q;
+    askInput.blur();
+    gMain.scrollTop = 0;
+    toast(target === 1 ? '接着问 03 · 只补了段 12 与段 40 的上下文' : '回到问 03');
+  }
+
+  function openDrawer(key){
+    var s = SOURCES[key];
+    drawerSrc = key;
+    document.getElementById('dKind').textContent = s.kind;
+    document.getElementById('dTitle').textContent = s.title;
+    document.getElementById('dMeta').textContent = s.meta;
+    document.getElementById('dPre').textContent = s.lines;
+    document.getElementById('dNote').textContent = s.note;
+    document.getElementById('dJump').textContent = s.jumpLabel;
+    draw.classList.add('open');
+    body.classList.add('drawer-on');
+    draw.setAttribute('aria-hidden','false');
+    document.querySelectorAll('.chip').forEach(function(c){
+      c.setAttribute('aria-expanded', c.dataset.src === key ? 'true' : 'false');
+    });
+  }
+
+  function closeDrawer(){
+    draw.classList.remove('open');
+    body.classList.remove('drawer-on');
+    draw.setAttribute('aria-hidden','true');
+    drawerSrc = null;
+    document.querySelectorAll('.chip').forEach(function(c){ c.setAttribute('aria-expanded','false'); });
+  }
+
+  function jumpTo(key){
+    var target = document.getElementById(SOURCES[key].jump);
+    closeDrawer();
+    closeGallery();
+    later(function(){
+      document.querySelectorAll('.hit').forEach(function(el){ el.classList.remove('hit'); });
+      if(!target) return;
+      target.classList.add('hit');
+      var top = target.getBoundingClientRect().top - paperScroll.getBoundingClientRect().top + paperScroll.scrollTop - 150;
+      paperScroll.scrollTo({ top: Math.max(0, top), behavior:'smooth' });
+      later(function(){ target.classList.remove('hit'); }, 4200);
+    }, 430);
+  }
+
+  /* wiring */
+  document.getElementById('askBtn').addEventListener('click', openGallery);
+
+  document.querySelectorAll('.chip').forEach(function(chip){
+    chip.addEventListener('click', function(){
+      var key = chip.dataset.src;
+      if(draw.classList.contains('open') && drawerSrc === key){ jumpTo(key); }
+      else { openDrawer(key); }
+    });
+  });
+
+  document.getElementById('dClose').addEventListener('click', closeDrawer);
+  document.getElementById('dJump').addEventListener('click', function(){ if(drawerSrc) jumpTo(drawerSrc); });
+
+  document.getElementById('prevBtn').addEventListener('click', function(){
+    closeDrawer();
+    if(current === 0){ toast('已是这一篇的第一问'); return; }
+    renderSlide(0);
+    askline.classList.remove('on');
+    gMain.scrollTop = 0;
+    toast('回到问 03');
+  });
+
+  document.getElementById('nextBtn').addEventListener('click', startFollowup);
+  askInput.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){ e.preventDefault(); submitFollowup(); }
+    if(e.key === 'Escape'){
+      askline.classList.remove('on'); askInput.blur();
+      qtext.classList.remove('ghost'); answer.classList.remove('gone');
+      document.querySelector('.save-row').classList.remove('dim');
+      document.querySelector('.exhibit').classList.remove('dim');
+      toast('已取消追问');
+    }
+  });
+
+  saveBtn.addEventListener('click', function(){
+    var s = SLIDES[current];
+    if(saved[s.no]){ toast('问 ' + s.no + ' 已存过，在《Jenkins》笔记末尾'); return; }
+    saved[s.no] = true;
+    saveBtn.textContent = '已存 · 问 ' + s.no;
+    toast('已存为笔记《Jenkins 部署注意 · 问 ' + s.no + '》');
+  });
+
+  document.querySelectorAll('.note').forEach(function(n){
+    n.addEventListener('click', function(){
+      if(n.hasAttribute('aria-current')){
+        toast('当前就在这一篇');
+      } else {
+        toast('原型演示：只画了《Jenkins 单机版部署操作文档》这一篇');
+      }
+    });
+  });
+
+  document.addEventListener('keydown', function(e){
+    if((e.metaKey || e.ctrlKey) && (e.key === 'j' || e.key === 'J')){
+      e.preventDefault(); openGallery();
+    }
+    if(e.key === 'Escape'){
+      if(draw.classList.contains('open')) closeDrawer();
+      else if(body.classList.contains('gallery-on')) closeGallery();
+    }
+  });
+})();
+</script>
+</body>
+</html>

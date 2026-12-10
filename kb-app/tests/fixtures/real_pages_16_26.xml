@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE pdf2xml SYSTEM "pdf2xml.dtd">
+<pdf2xml producer="poppler" version="21.01.0">
+<page number="1" position="absolute" top="0" left="0" height="1262" width="892">
+<fontspec id="8" size="13" family="LucidaConsole" color="#333333" /><fontspec id="15" size="21" family="OpenSans" color="#333333" /><fontspec id="16" size="21" family="MicrosoftYaHei" color="#333333" /><fontspec id="17" size="21" family="OpenSans" color="#4183c4" /><fontspec id="18" size="13" family="LucidaConsole" color="#aa5400" /><fontspec id="19" size="13" family="NSimSun" color="#aa5400" /><fontspec id="20" size="13" family="LucidaConsole" color="#aa1111" /><fontspec id="21" size="13" family="LucidaConsole" color="#770087" /><fontspec id="22" size="13" family="LucidaConsole" color="#116644" /><fontspec id="23" size="13" family="LucidaConsole" color="#971a1a" /><fontspec id="24" size="13" family="LucidaConsole" color="#0000ff" /><fontspec id="25" size="13" family="LucidaConsole" color="#3300aa" /><fontspec id="26" size="13" family="LucidaConsole" color="#0000cc" /><fontspec id="27" size="13" family="LucidaConsole" color="#211199" /><fontspec id="28" size="13" family="NSimSun" color="#333333" /><fontspec id="29" size="13" family="LucidaConsole" color="#009900" /><text top="1062" left="113" width="56" height="29" font="15"><b>1.3.2 </b></text>
+<text top="1062" left="169" width="110" height="29" font="16"><b>多阶段构建</b></text>
+<text top="1062" left="780" width="6" height="29" font="17"><a href="af://n117"><b> </b></a></text>
+<text top="47" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="47" left="279" width="127" height="13" font="18">#HOST=10.0.0.100</text>
+<text top="87" left="128" width="8" height="13" font="18">#</text>
+<text top="86" left="136" width="53" height="13" font="19">构建镜像</text>
+<text top="107" left="128" width="182" height="13" font="8">[root@ubuntu2404 RuoYi]</text>
+<text top="107" left="310" width="349" height="13" font="18">#docker build -t $HARBOR/example/$APP:$TAG .</text>
+<text top="148" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="148" left="279" width="111" height="13" font="18">#docker images</text>
+<text top="168" left="128" width="619" height="13" font="8">REPOSITORY                                              TAG                   </text>
+<text top="188" left="128" width="286" height="13" font="8">IMAGE ID       CREATED          SIZE</text>
+<text top="209" left="128" width="619" height="13" font="8">harbor.wang.org/example/ruoyi                           v0.1                  </text>
+<text top="229" left="128" width="119" height="13" font="8">a4968984e2d0   </text>
+<text top="229" left="247" width="16" height="13" font="22">16</text>
+<text top="229" left="263" width="159" height="13" font="8"> minutes ago   184MB</text>
+<text top="249" left="128" width="444" height="13" font="8">registry.cn-beijing.aliyuncs.com/wangxiaochun/mysql     </text>
+<text top="249" left="572" width="8" height="13" font="22">8</text>
+<text top="249" left="580" width="167" height="13" font="8">.0.29-oracle         </text>
+<text top="269" left="128" width="119" height="13" font="8">33037edcac9b   </text>
+<text top="269" left="247" width="8" height="13" font="22">2</text>
+<text top="269" left="255" width="167" height="13" font="8"> years ago      444MB</text>
+<text top="290" left="128" width="619" height="13" font="8">registry.cn-beijing.aliyuncs.com/wangxiaochun/openjdk   8u212-jre-alpine3.9   </text>
+<text top="310" left="128" width="119" height="13" font="8">f7a292bbb70c   </text>
+<text top="310" left="247" width="8" height="13" font="22">5</text>
+<text top="310" left="255" width="127" height="13" font="8"> years ago      </text>
+<text top="310" left="382" width="16" height="13" font="22">84</text>
+<text top="310" left="398" width="32" height="13" font="8">.9MB</text>
+<text top="350" left="128" width="8" height="13" font="18">#</text>
+<text top="350" left="136" width="26" height="13" font="19">信任</text>
+<text top="350" left="162" width="48" height="13" font="18">harbor</text>
+<text top="371" left="128" width="8" height="13" font="18">#</text>
+<text top="370" left="136" width="26" height="13" font="19">方法</text>
+<text top="371" left="162" width="8" height="13" font="18">1</text>
+<text top="391" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="391" left="279" width="230" height="13" font="18">#vim /etc/docker/daemon.json </text>
+<text top="411" left="128" width="8" height="13" font="8">{</text>
+<text top="432" left="128" width="24" height="13" font="8">   </text>
+<text top="432" left="152" width="167" height="13" font="20">"insecure-registries"</text>
+<text top="432" left="318" width="24" height="13" font="8">: [</text>
+<text top="432" left="342" width="135" height="13" font="20">"harbor.wang.org"</text>
+<text top="432" left="477" width="8" height="13" font="8">]</text>
+<text top="452" left="128" width="8" height="13" font="8">}</text>
+<text top="492" left="128" width="8" height="13" font="18">#</text>
+<text top="491" left="136" width="26" height="13" font="19">方法</text>
+<text top="492" left="162" width="8" height="13" font="18">2</text>
+<text top="513" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="513" left="279" width="309" height="13" font="18">#vim /lib/systemd/system/docker.service</text>
+<text top="533" left="128" width="40" height="13" font="8">.....</text>
+<text top="553" left="128" width="71" height="13" font="24">ExecStart</text>
+<text top="553" left="199" width="8" height="13" font="23">=</text>
+<text top="553" left="207" width="135" height="13" font="8">/usr/bin/dockerd </text>
+<text top="553" left="342" width="16" height="13" font="26">-H</text>
+<text top="553" left="358" width="56" height="13" font="8"> fd:// </text>
+<text top="553" left="414" width="95" height="13" font="26">--containerd</text>
+<text top="553" left="509" width="8" height="13" font="23">=</text>
+<text top="553" left="517" width="254" height="13" font="8">/run/containerd/containerd.sock </text>
+<text top="573" left="128" width="151" height="13" font="26">--insecure-registry</text>
+<text top="573" left="279" width="127" height="13" font="8"> harbor.wang.org</text>
+<text top="594" left="128" width="48" height="13" font="8">......</text>
+<text top="614" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="614" left="279" width="452" height="13" font="18">#systemctl daemon-reload;systemctl restart docker.service</text>
+<text top="634" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="634" left="279" width="95" height="13" font="18">#docker info</text>
+<text top="654" left="128" width="56" height="13" font="8">.......</text>
+<text top="675" left="128" width="167" height="13" font="8"> Insecure Registries:</text>
+<text top="695" left="128" width="135" height="13" font="8">  harbor.wang.org</text>
+<text top="715" left="128" width="16" height="13" font="8">  </text>
+<text top="715" left="144" width="24" height="13" font="22">127</text>
+<text top="715" left="168" width="63" height="13" font="8">.0.0.0/8</text>
+<text top="735" left="128" width="182" height="13" font="8"> Live Restore Enabled: </text>
+<text top="735" left="310" width="40" height="13" font="27">false</text>
+<text top="796" left="128" width="8" height="13" font="18">#</text>
+<text top="795" left="136" width="53" height="13" font="19">上传镜像</text>
+<text top="816" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="816" left="279" width="325" height="13" font="18">#docker login $HARBOR -u wang -p wang@123</text>
+<text top="837" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="837" left="279" width="301" height="13" font="18">#docker push $HARBOR/example/$APP:$TAG</text>
+<text top="877" left="128" width="8" height="13" font="18">#</text>
+<text top="876" left="136" width="53" height="13" font="19">启动容器</text>
+<text top="877" left="189" width="8" height="13" font="18">,</text>
+<text top="876" left="196" width="105" height="13" font="19">如果宿主机配置有</text>
+<text top="877" left="302" width="24" height="13" font="18">DNS</text>
+<text top="876" left="326" width="66" height="13" font="19">的域名解析</text>
+<text top="877" left="391" width="8" height="13" font="18">,</text>
+<text top="876" left="399" width="66" height="13" font="19">可以不用加</text>
+<text top="877" left="465" width="79" height="13" font="18">--add-host</text>
+<text top="897" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="897" left="279" width="373" height="13" font="18">#docker -H ssh://root@$HOST run -d  --add-host </text>
+<text top="918" left="128" width="540" height="13" font="18">mysql.wang.org:10.0.0.100 --restart always --name $APP  -p $PORT:80 </text>
+<text top="938" left="128" width="198" height="13" font="18">$HARBOR/example/$APP:$TAG</text>
+<text top="999" left="128" width="8" height="13" font="18">#</text>
+<text top="998" left="136" width="66" height="13" font="19">说明：如果</text>
+<text top="999" left="202" width="48" height="13" font="18">Docker</text>
+<text top="998" left="249" width="105" height="13" font="19">的宿主机没有配置</text>
+<text top="999" left="355" width="24" height="13" font="18">DNS</text>
+<text top="998" left="378" width="145" height="13" font="19">解析，需要添加下面选项</text>
+<text top="1019" left="128" width="79" height="13" font="26">--add-host</text>
+<text top="1019" left="207" width="214" height="13" font="8"> mysql.wang.org:10.0.0.100 </text>
+<text top="1121" left="128" width="8" height="13" font="18">#</text>
+<text top="1121" left="136" width="53" height="13" font="19">安装工具</text>
+<text top="1142" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="1142" left="279" width="349" height="13" font="18">#apt update &amp;&amp; apt -y install git  docker.io</text>
+<text top="1182" left="128" width="8" height="13" font="18">#</text>
+<text top="1181" left="136" width="53" height="13" font="19">下载源码</text>
+<text top="1203" left="128" width="151" height="13" font="8">[root@ubuntu2404 ~]</text>
+<text top="1203" left="279" width="365" height="13" font="18">#git clone https://gitee.com/lbtooth/RuoYi.git</text>
+</page>
+<page number="2" position="absolute" top="0" left="0" height="1262" width="892">
+<text top="47" left="128" width="238" height="13" font="8">//                  /  _||||| </text>
+<text top="47" left="366" width="8" height="13" font="26">-</text>
+<text top="47" left="374" width="294" height="13" font="8">:- |||||-  \                       //</text>
+<text top="67" left="128" width="246" height="13" font="8">//                  |   | \\\  </text>
+<text top="67" left="374" width="8" height="13" font="26">-</text>
+<text top="67" left="382" width="286" height="13" font="8">  /// |   |                       //</text>
+<text top="87" left="128" width="214" height="13" font="8">//                  | \_|  </text>
+<text top="87" left="342" width="16" height="13" font="20">''</text>
+<text top="87" left="358" width="16" height="13" font="8">\-</text>
+<text top="87" left="374" width="16" height="13" font="26">--</text>
+<text top="87" left="390" width="8" height="13" font="8">/</text>
+<text top="87" left="398" width="16" height="13" font="20">''</text>
+<text top="87" left="413" width="254" height="13" font="8">  |   |                       //</text>
+<text top="107" left="128" width="238" height="13" font="8">//                  \  .-\__  </text>
+<text top="107" left="366" width="24" height="13" font="29">`-`</text>
+<text top="107" left="390" width="278" height="13" font="8">  ___/-. /                       //</text>
+<text top="128" left="128" width="167" height="13" font="8">//                ___</text>
+<text top="128" left="295" width="135" height="13" font="29">`. .'  /--.--\  `</text>
+<text top="128" left="429" width="238" height="13" font="8">. . ___                     //</text>
+<text top="148" left="128" width="135" height="13" font="8">//              .</text>
+<text top="148" left="263" width="16" height="13" font="20">""</text>
+<text top="148" left="279" width="8" height="13" font="8"> </text>
+<text top="148" left="287" width="167" height="13" font="20">'&lt;  `.___\_&lt;|&gt;_/___.'</text>
+<text top="148" left="453" width="24" height="13" font="8">  &gt;</text>
+<text top="148" left="477" width="190" height="13" font="20">'"".                  //</text>
+<text top="168" left="128" width="167" height="13" font="8">//            | | :  </text>
+<text top="168" left="295" width="63" height="13" font="29">`- \`.;`</text>
+<text top="168" left="358" width="40" height="13" font="8">\ _ /</text>
+<text top="168" left="398" width="32" height="13" font="29">`;.`</text>
+<text top="168" left="429" width="16" height="13" font="8">/ </text>
+<text top="168" left="445" width="8" height="13" font="26">-</text>
+<text top="168" left="453" width="8" height="13" font="8"> </text>
+<text top="168" left="461" width="206" height="13" font="29">` : | |                 //</text>
+<text top="188" left="128" width="151" height="13" font="8">//            \  \ </text>
+<text top="188" left="279" width="198" height="13" font="29">`-.   \_ __\ /__ _/   .-`</text>
+<text top="188" left="477" width="190" height="13" font="8"> /  /                 //</text>
+<text top="209" left="128" width="63" height="13" font="8">//      </text>
+<text top="209" left="191" width="63" height="13" font="23">========</text>
+<text top="209" left="255" width="63" height="13" font="29">`-.____`</text>
+<text top="209" left="318" width="8" height="13" font="26">-</text>
+<text top="209" left="326" width="127" height="13" font="8">.___\_____/___.-</text>
+<text top="209" left="453" width="214" height="13" font="29">`____.-'========         //</text>
+<text top="229" left="128" width="230" height="13" font="8">//                           </text>
+<text top="229" left="358" width="309" height="13" font="29">`=---='                              //</text>
+<text top="249" left="128" width="540" height="13" font="8">//      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^        //</text>
+<text top="269" left="128" width="119" height="13" font="8">//             </text>
+<text top="269" left="247" width="53" height="13" font="28">佛祖保佑</text>
+<text top="269" left="300" width="56" height="13" font="8">       </text>
+<text top="269" left="355" width="53" height="13" font="28">永不宕机</text>
+<text top="269" left="408" width="48" height="13" font="8">      </text>
+<text top="269" left="455" width="26" height="13" font="28">永无</text>
+<text top="269" left="482" width="159" height="13" font="8">BUG               //</text>
+<text top="290" left="128" width="540" height="13" font="8">////////////////////////////////////////////////////////////////////</text>
+<text top="310" left="128" width="16" height="13" font="22">22</text>
+<text top="310" left="144" width="357" height="13" font="8">:02:19.650 [main] INFO  c.r.RuoYiApplication </text>
+<text top="310" left="501" width="8" height="13" font="26">-</text>
+<text top="310" left="509" width="143" height="13" font="8"> [logStarting,55] </text>
+<text top="310" left="652" width="8" height="13" font="26">-</text>
+<text top="310" left="659" width="79" height="13" font="8"> Starting </text>
+<text top="330" left="128" width="222" height="13" font="8">RuoYiApplication using Java </text>
+<text top="330" left="350" width="16" height="13" font="22">11</text>
+<text top="330" left="366" width="278" height="13" font="8">.0.20.1 on ubuntu2204-100 with PID </text>
+<text top="330" left="644" width="40" height="13" font="22">10528</text>
+<text top="330" left="683" width="8" height="13" font="8"> </text>
+<text top="350" left="128" width="301" height="13" font="8">(/opt/ruoyi-admin.jar started by root </text>
+<text top="350" left="429" width="16" height="13" font="21">in</text>
+<text top="350" left="445" width="206" height="13" font="8"> /root/RuoYi-Vue/ruoyi-ui)</text>
+<text top="371" left="128" width="16" height="13" font="22">22</text>
+<text top="371" left="144" width="357" height="13" font="8">:02:19.659 [main] DEBUG c.r.RuoYiApplication </text>
+<text top="371" left="501" width="8" height="13" font="26">-</text>
+<text top="371" left="509" width="143" height="13" font="8"> [logStarting,56] </text>
+<text top="371" left="652" width="8" height="13" font="26">-</text>
+<text top="371" left="659" width="111" height="13" font="8"> Running with </text>
+<text top="391" left="128" width="278" height="13" font="8">Spring Boot v2.5.15, Spring v5.3.27</text>
+<text top="411" left="128" width="16" height="13" font="22">22</text>
+<text top="411" left="144" width="357" height="13" font="8">:02:19.664 [main] INFO  c.r.RuoYiApplication </text>
+<text top="411" left="501" width="8" height="13" font="26">-</text>
+<text top="411" left="509" width="230" height="13" font="8"> [logStartupProfileInfo,686] </text>
+<text top="411" left="739" width="8" height="13" font="26">-</text>
+<text top="411" left="747" width="8" height="13" font="8"> </text>
+<text top="432" left="128" width="111" height="13" font="8">The following </text>
+<text top="432" left="239" width="8" height="13" font="22">1</text>
+<text top="432" left="247" width="159" height="13" font="8"> profile is active: </text>
+<text top="432" left="406" width="56" height="13" font="20">"druid"</text>
+<text top="452" left="128" width="16" height="13" font="22">22</text>
+<text top="452" left="144" width="468" height="13" font="8">:02:19.730 [background-preinit] INFO  o.h.v.i.util.Version </text>
+<text top="452" left="612" width="8" height="13" font="26">-</text>
+<text top="452" left="620" width="119" height="13" font="8"> [&lt;clinit&gt;,21] </text>
+<text top="452" left="739" width="8" height="13" font="26">-</text>
+<text top="452" left="747" width="8" height="13" font="8"> </text>
+<text top="472" left="128" width="238" height="13" font="8">HV000001: Hibernate Validator </text>
+<text top="472" left="366" width="8" height="13" font="22">6</text>
+<text top="472" left="374" width="79" height="13" font="8">.2.5.Final</text>
+<text top="492" left="128" width="16" height="13" font="22">22</text>
+<text top="492" left="144" width="397" height="13" font="8">:02:22.459 [main] INFO  o.a.c.h.Http11NioProtocol </text>
+<text top="492" left="540" width="8" height="13" font="26">-</text>
+<text top="492" left="548" width="87" height="13" font="8"> [log,173] </text>
+<text top="492" left="636" width="8" height="13" font="26">-</text>
+<text top="492" left="644" width="111" height="13" font="8"> Initializing </text>
+<text top="513" left="128" width="135" height="13" font="8">ProtocolHandler [</text>
+<text top="513" left="263" width="119" height="13" font="20">"http-nio-8080"</text>
+<text top="513" left="382" width="8" height="13" font="8">]</text>
+<text top="533" left="128" width="16" height="13" font="22">22</text>
+<text top="533" left="144" width="381" height="13" font="8">:02:22.460 [main] INFO  o.a.c.c.StandardService </text>
+<text top="533" left="525" width="8" height="13" font="26">-</text>
+<text top="533" left="533" width="87" height="13" font="8"> [log,173] </text>
+<text top="533" left="620" width="8" height="13" font="26">-</text>
+<text top="533" left="628" width="79" height="13" font="8"> Starting </text>
+<text top="533" left="707" width="56" height="13" font="25">service</text>
+<text top="533" left="763" width="8" height="13" font="8"> </text>
+<text top="553" left="128" width="63" height="13" font="8">[Tomcat]</text>
+<text top="573" left="128" width="16" height="13" font="22">22</text>
+<text top="573" left="144" width="373" height="13" font="8">:02:22.460 [main] INFO  o.a.c.c.StandardEngine </text>
+<text top="573" left="517" width="8" height="13" font="26">-</text>
+<text top="573" left="525" width="87" height="13" font="8"> [log,173] </text>
+<text top="573" left="612" width="8" height="13" font="26">-</text>
+<text top="573" left="620" width="143" height="13" font="8"> Starting Servlet </text>
+<text top="594" left="128" width="238" height="13" font="8">engine: [Apache Tomcat/9.0.75]</text>
+<text top="614" left="128" width="16" height="13" font="22">22</text>
+<text top="614" left="144" width="333" height="13" font="8">:02:22.530 [main] INFO  o.a.c.c.C.[.[.[/] </text>
+<text top="614" left="477" width="8" height="13" font="26">-</text>
+<text top="614" left="485" width="87" height="13" font="8"> [log,173] </text>
+<text top="614" left="572" width="8" height="13" font="26">-</text>
+<text top="614" left="580" width="167" height="13" font="8"> Initializing Spring </text>
+<text top="634" left="128" width="238" height="13" font="8">embedded WebApplicationContext</text>
+<text top="654" left="128" width="16" height="13" font="22">22</text>
+<text top="654" left="144" width="500" height="13" font="8">:02:23.141 [main] DEBUG c.r.f.s.f.JwtAuthenticationTokenFilter </text>
+<text top="654" left="644" width="8" height="13" font="26">-</text>
+<text top="654" left="652" width="95" height="13" font="8"> [init,242] </text>
+<text top="654" left="747" width="8" height="13" font="26">-</text>
+<text top="654" left="755" width="8" height="13" font="8"> </text>
+<text top="675" left="128" width="56" height="13" font="8">Filter </text>
+<text top="675" left="183" width="238" height="13" font="20">'jwtAuthenticationTokenFilter'</text>
+<text top="675" left="421" width="95" height="13" font="8"> configured </text>
+<text top="675" left="517" width="24" height="13" font="21">for</text>
+<text top="675" left="540" width="32" height="13" font="8"> use</text>
+<text top="695" left="128" width="16" height="13" font="22">22</text>
+<text top="695" left="144" width="381" height="13" font="8">:02:24.799 [main] INFO  c.a.d.p.DruidDataSource </text>
+<text top="695" left="525" width="8" height="13" font="26">-</text>
+<text top="695" left="533" width="95" height="13" font="8"> [init,996] </text>
+<text top="695" left="628" width="8" height="13" font="26">-</text>
+<text top="695" left="636" width="127" height="13" font="8"> {dataSource-1} </text>
+<text top="715" left="128" width="48" height="13" font="8">inited</text>
+<text top="735" left="128" width="16" height="13" font="22">22</text>
+<text top="735" left="144" width="405" height="13" font="8">:02:24.808 [main] DEBUG c.r.s.m.S.selectConfigList </text>
+<text top="735" left="548" width="8" height="13" font="26">-</text>
+<text top="735" left="556" width="103" height="13" font="8"> [debug,137] </text>
+<text top="735" left="659" width="8" height="13" font="26">-</text>
+<text top="735" left="667" width="8" height="13" font="8"> </text>
+<text top="735" left="675" width="16" height="13" font="23">==</text>
+<text top="735" left="691" width="24" height="13" font="8">&gt;  </text>
+<text top="756" left="128" width="643" height="13" font="8">Preparing: select config_id, config_name, config_key, config_value, config_type, </text>
+<text top="776" left="128" width="555" height="13" font="8">create_by, create_time, update_by, update_time, remark from sys_config</text>
+<text top="796" left="128" width="16" height="13" font="22">22</text>
+<text top="796" left="144" width="405" height="13" font="8">:02:24.828 [main] DEBUG c.r.s.m.S.selectConfigList </text>
+<text top="796" left="548" width="8" height="13" font="26">-</text>
+<text top="796" left="556" width="103" height="13" font="8"> [debug,137] </text>
+<text top="796" left="659" width="8" height="13" font="26">-</text>
+<text top="796" left="667" width="8" height="13" font="8"> </text>
+<text top="796" left="675" width="16" height="13" font="23">==</text>
+<text top="796" left="691" width="16" height="13" font="8">&gt; </text>
+<text top="816" left="128" width="95" height="13" font="8">Parameters: </text>
+<text top="837" left="128" width="16" height="13" font="22">22</text>
+<text top="837" left="144" width="405" height="13" font="8">:02:24.844 [main] DEBUG c.r.s.m.S.selectConfigList </text>
+<text top="837" left="548" width="8" height="13" font="26">-</text>
+<text top="837" left="556" width="103" height="13" font="8"> [debug,137] </text>
+<text top="837" left="659" width="8" height="13" font="26">-</text>
+<text top="837" left="667" width="16" height="13" font="8"> &lt;</text>
+<text top="837" left="683" width="16" height="13" font="23">==</text>
+<text top="837" left="699" width="48" height="13" font="8">      </text>
+<text top="857" left="128" width="56" height="13" font="8">Total: </text>
+<text top="857" left="183" width="8" height="13" font="22">6</text>
+<text top="877" left="128" width="16" height="13" font="22">22</text>
+<text top="877" left="144" width="421" height="13" font="8">:02:25.547 [main] DEBUG c.r.s.m.S.selectDictDataList </text>
+<text top="877" left="564" width="8" height="13" font="26">-</text>
+<text top="877" left="572" width="103" height="13" font="8"> [debug,137] </text>
+<text top="877" left="675" width="8" height="13" font="26">-</text>
+<text top="877" left="683" width="8" height="13" font="8"> </text>
+<text top="877" left="691" width="16" height="13" font="23">==</text>
+<text top="877" left="707" width="24" height="13" font="8">&gt;  </text>
+<text top="897" left="128" width="595" height="13" font="8">Preparing: select dict_code, dict_sort, dict_label, dict_value, dict_type, </text>
+<text top="918" left="128" width="627" height="13" font="8">css_class, list_class, is_default, status, create_by, create_time, remark from </text>
+<text top="938" left="128" width="214" height="13" font="8">sys_dict_data WHERE status </text>
+<text top="938" left="342" width="8" height="13" font="23">=</text>
+<text top="938" left="350" width="198" height="13" font="8"> ? order by dict_sort asc</text>
+<text top="958" left="128" width="16" height="13" font="22">22</text>
+<text top="958" left="144" width="421" height="13" font="8">:02:25.559 [main] DEBUG c.r.s.m.S.selectDictDataList </text>
+<text top="958" left="564" width="8" height="13" font="26">-</text>
+<text top="958" left="572" width="103" height="13" font="8"> [debug,137] </text>
+<text top="958" left="675" width="8" height="13" font="26">-</text>
+<text top="958" left="683" width="8" height="13" font="8"> </text>
+<text top="958" left="691" width="16" height="13" font="23">==</text>
+<text top="958" left="707" width="16" height="13" font="8">&gt; </text>
+<text top="978" left="128" width="95" height="13" font="8">Parameters: </text>
+<text top="978" left="223" width="8" height="13" font="22">0</text>
+<text top="978" left="231" width="63" height="13" font="8">(String)</text>
+<text top="999" left="128" width="16" height="13" font="22">22</text>
+<text top="999" left="144" width="421" height="13" font="8">:02:25.584 [main] DEBUG c.r.s.m.S.selectDictDataList </text>
+<text top="999" left="564" width="8" height="13" font="26">-</text>
+<text top="999" left="572" width="103" height="13" font="8"> [debug,137] </text>
+<text top="999" left="675" width="8" height="13" font="26">-</text>
+<text top="999" left="683" width="16" height="13" font="8"> &lt;</text>
+<text top="999" left="699" width="16" height="13" font="23">==</text>
+<text top="999" left="715" width="48" height="13" font="8">      </text>
+<text top="1019" left="128" width="56" height="13" font="8">Total: </text>
+<text top="1019" left="183" width="16" height="13" font="22">29</text>
+<text top="1039" left="128" width="16" height="13" font="22">22</text>
+<text top="1039" left="144" width="397" height="13" font="8">:02:26.115 [main] INFO  o.q.i.StdSchedulerFactory </text>
+<text top="1039" left="540" width="8" height="13" font="26">-</text>
+<text top="1039" left="548" width="159" height="13" font="8"> [instantiate,1220] </text>
+<text top="1039" left="707" width="8" height="13" font="26">-</text>
+<text top="1039" left="715" width="56" height="13" font="8"> Using </text>
+<text top="1060" left="128" width="182" height="13" font="8">default implementation </text>
+<text top="1060" left="310" width="24" height="13" font="21">for</text>
+<text top="1060" left="334" width="119" height="13" font="8"> ThreadExecutor</text>
+<text top="1080" left="128" width="16" height="13" font="22">22</text>
+<text top="1080" left="144" width="413" height="13" font="8">:02:26.131 [main] INFO  o.q.c.SchedulerSignalerImpl </text>
+<text top="1080" left="556" width="8" height="13" font="26">-</text>
+<text top="1080" left="564" width="103" height="13" font="8"> [&lt;init&gt;,61] </text>
+<text top="1080" left="667" width="8" height="13" font="26">-</text>
+<text top="1080" left="675" width="8" height="13" font="8"> </text>
+<text top="1100" left="128" width="373" height="13" font="8">Initialized Scheduler Signaller of type: class </text>
+<text top="1120" left="128" width="294" height="13" font="8">org.quartz.core.SchedulerSignalerImpl</text>
+<text top="1141" left="128" width="16" height="13" font="22">22</text>
+<text top="1141" left="144" width="365" height="13" font="8">:02:26.132 [main] INFO  o.q.c.QuartzScheduler </text>
+<text top="1141" left="509" width="8" height="13" font="26">-</text>
+<text top="1141" left="517" width="111" height="13" font="8"> [&lt;init&gt;,229] </text>
+<text top="1141" left="628" width="8" height="13" font="26">-</text>
+<text top="1141" left="636" width="63" height="13" font="8"> Quartz </text>
+<text top="1161" left="128" width="206" height="13" font="8">Scheduler v.2.3.2 created.</text>
+<text top="1181" left="128" width="16" height="13" font="22">22</text>
+<text top="1181" left="144" width="333" height="13" font="8">:02:26.133 [main] INFO  o.q.s.RAMJobStore </text>
+<text top="1181" left="477" width="8" height="13" font="26">-</text>
+<text top="1181" left="485" width="143" height="13" font="8"> [initialize,155] </text>
+<text top="1181" left="628" width="8" height="13" font="26">-</text>
+<text top="1181" left="636" width="103" height="13" font="8"> RAMJobStore </text>
+<text top="1201" left="128" width="95" height="13" font="8">initialized.</text>
+</page>
+</pdf2xml>

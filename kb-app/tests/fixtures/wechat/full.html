@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta property="og:title" content="ETCD 慢 fsync 排查手记" />
+<meta property="og:url" content="https://mp.weixin.qq.com/s/AbCdEfGhIjKlMn" />
+<title>ETCD 慢 fsync 排查手记</title>
+<style>.rich_media_content { color: #333; } .js_unslotted { display: none; }</style>
+<script>
+  var nickname = "运维笔记本";
+  var ct = "1762243200";
+  var msg_title = "should be ignored";
+</script>
+</head>
+<body id="activity-detail" class="zh_CN">
+<div class="rich_media_wrapper" style="padding: 0px;">
+  <h1 class="rich_media_title" id="activity-name">
+    ETCD 慢 fsync 排查手记
+  </h1>
+  <a id="js_name" class="profile_nickname" href="javascript:void(0);">运维笔记本</a>
+  <div class="rich_media_content js_underline_content" id="js_content" style="visibility: hidden;">
+    <section style="margin: 0px;"><section style="padding: 0px;">
+      <h2>现象</h2>
+      <p>凌晨 03:12 起 apiserver <strong>5xx 突增</strong>，<em>etcd</em> 写入延迟飙到 2s。</p>
+    </section></section>
+    <section><p>排查顺序如下：<br>先看 etcd 指标，再看磁盘 fsync。</p></section>
+    <p>关键命令：<code>etcdctl endpoint status</code></p>
+    <pre>etcdctl --endpoints=https://127.0.0.1:2379 endpoint status -w table
+etcdctl defrag</pre>
+    <h3>证据</h3>
+    <ul>
+      <li>fsync 99 分位 1.8s</li>
+      <li>磁盘 util 100%
+        <ul><li>单盘 vda</li></ul>
+      </li>
+    </ul>
+    <ol>
+      <li>确认 etcd 版本</li>
+      <li>执行 defrag</li>
+    </ol>
+    <blockquote><p>结论：磁盘 fsync 慢导致 etcd 提交延迟，进而 apiserver 5xx。</p></blockquote>
+    <p><a href="https://etcd.io/docs/">etcd 官方文档</a> 有说明。</p>
+    <hr/>
+    <p>现场截图：</p>
+    <p><img data-src="https://mmbiz.qpic.cn/mmbiz_png/aaaabbbb/640?wx_fmt=png" src="data:image/svg+xml,%3Csvg%3E%3C/svg%3E" alt="etcd 延迟图" /></p>
+    <p>&nbsp;&nbsp;注意：&amp;amp; 与 &lt;3 都要正确解码。</p>
+  </div>
+</div>
+</body>
+</html>

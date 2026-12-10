@@ -1,0 +1,55 @@
+Windows PowerShell
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+[33mWARNING: 建议以管理员身份运行 PowerShell[0m
+PS C:\Users\admin> ipconfig /all
+
+Windows IP Configuration
+
+   Host Name . . . . . . . . . . . . : WEB-APP01
+   Primary Dns Suffix  . . . . . . . :
+   IPv4 Address. . . . . . . . . . . : 10.0.3.55
+
+PS C:\Users\admin> net start MySQL80
+System error 5 has occurred.
+
+Access is denied.
+
+PS C:\Users\admin> Get-Service -Name MySQL* | Select-Object Name,Status
+
+Status   Name
+------   ----
+Stopped  MySQL80
+
+PS C:\Users\admin> Start-Service MySQL80
+Start-Service : Service 'MySQL80 (MySQL80)' cannot be started due to the following error: Cannot open MySQL80 service.
+At line:1 char:1
++ Start-Service MySQL80
++ ~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OpenError: (:) [Start-Service], ServiceCommandException
+    + FullyQualifiedErrorId : CouldNotStartService
+
+PS C:\Users\admin> net start MySQL80
+The MySQL80 service was started successfully.
+
+PS C:\Users\admin> Get-Content C:\Windows\System32\drivers\etc\hosts
+10.0.3.55 web-app01
+--More--
+10.0.3.21 db-01
+--More--(42%)
+(END)
+PS C:\Users\admin> Invoke-WebRequest http://10.0.3.55:8080/health -UseBasicParsing
+StatusCode        : 200
+StatusDescription : OK
+Progress: 10%Progress: 55%Progress: 100%
+PS C:\Users\admin> dir C:\logs
+
+    Directory: C:\logs
+
+Mode                LastWriteTime         Length Name
+----                -------------         ------ ----
+-a----        11/4/2026  10:14 PM      184320000 app.log
+-a----        11/4/2026  10:14 PM         128000 app.err
+-a----        11/4/2026  10:15 PM    <DIR>          archive
+
+PS C:\Users\admin> exit
