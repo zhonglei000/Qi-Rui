@@ -40,7 +40,7 @@ KNOWN_ORDER = (
     "id", "type", "title", "date", "updated", "status",
     "impact", "systems", "tags", "folder", "related",
     "risk", "readonly", "env", "expires", "severity", "signature",
-    "command", "component",
+    "command", "component", "review_log",
 )
 REQUIRED_FIELDS = ("id", "type", "title", "date", "updated")
 LIST_FIELDS = ("systems", "tags", "related")
@@ -223,7 +223,7 @@ def _fmt_scalar(value):
 
 def _fmt_item(value):
     s = "" if value is None else str(value)
-    if s == "" or _needs_quote(s) or "," in s:
+    if s in ("", "null", "Null", "NULL", "~") or _needs_quote(s) or "," in s:
         return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return s
 

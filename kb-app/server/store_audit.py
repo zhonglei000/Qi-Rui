@@ -86,7 +86,7 @@ def audit(root, limit=AUDIT_LIMIT):
         if (entry["expires_days"] is not None
                 and entry["expires_days"] <= EXPIRING_DAYS):
             expiring.append({"id": entry["id"], "title": entry["title"],
-                             "expires": entry["expires"][:10],
+                             "type": entry["type"], "expires": entry["expires"][:10],
                              "days": entry["expires_days"]})
         groups.setdefault(normalize_title(entry["title"]), []).append(entry["id"])
 

@@ -224,7 +224,7 @@ class TestAuditExpiring(P1Case):
         self.assertEqual(by_id["guide-past"]["days"], -5)
         self.assertEqual(by_id["rb-soon"]["expires"], soon)
         for row in expiring:
-            self.assertEqual(sorted(row), ["days", "expires", "id", "title"])
+            self.assertEqual(sorted(row), ["days", "expires", "id", "title", "type"])
         # 审计 C2：stats 六键，expiring 计数取代「自己数列表长度」。
         self.assertEqual(payload["stats"], {"total": 5, "untagged": 0, "deadlinks": 0,
                                              "duplicates": 0, "stale": 0, "expiring": 2})
