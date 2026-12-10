@@ -199,7 +199,7 @@ async function api(path, options) {
     if (err && err.name === "AbortError") {
       throw new ApiError("请求超时（" + Math.round(opt.timeoutMs / 1000) + " 秒未响应）", 0);
     }
-    throw new ApiError("无法连接后端服务：" + ((err && err.message) || "网络错误") + "。请确认 server/main.py 已启动。", 0);
+    throw new ApiError("无法连接知识库，请检查网络后重试", 0);
   } finally {
     if (timer) { clearTimeout(timer); }
   }
@@ -783,6 +783,7 @@ function entriesUrl() {
   if (f.risk && f.risk.length) { url += "&risk=" + encodeURIComponent(f.risk.join(",")); }
   if (f.env && f.env.length) { url += "&env=" + encodeURIComponent(f.env.join(",")); }
   if (f.system) { url += "&system=" + encodeURIComponent(f.system); }
+  if (f.tag) { url += "&tag=" + encodeURIComponent(f.tag); }
   return url;
 }
 
@@ -868,11 +869,20 @@ function markSelected() {
 function renderList() {
   clear(listEl);
   if (state.listError) {
+    if (listCountEl) { listCountEl.textContent = "—"; }
     listEl.appendChild(el("div", { class: "list-msg" }, [
       el("p", { text: "列表加载失败：" + state.listError.message }),
       el("button", { class: "btn", type: "button", text: "重试", onclick: function () { loadList(); } })
     ]));
     syncListCloseLabel(null);
+    renderFilterBar();
+    return;
+  }
+  if (listLoading) {
+    if (listCountEl) { listCountEl.textContent = "…"; }
+    syncListCloseLabel(null);
+    renderFilterBar();
+    listEl.appendChild(el("p", { class: "list-msg", role: "status", text: "正在加载笔记…" }));
     return;
   }
   const items = sortedEntries(visibleEntries()).filter(function (e) {
@@ -892,7 +902,11 @@ function renderList() {
       ? "没有符合筛选条件的笔记，换个条件或清除筛选。"
       : state.compFilter
         ? "这个组件下还没有笔记。"
-        : (state.entries.length ? "这个文件夹下还没有笔记，换个文件夹或关键词试试。" : "这里还是空的：上面输入框写一句，Enter 就存下来。");
+        : pinnedOnly
+          ? "还没有收藏的笔记，可在阅读页点击星标收藏。"
+          : folder !== null
+            ? "这个文件夹下还没有笔记。"
+            : "还没有笔记，点击「新建笔记」开始。";
     listEl.appendChild(el("p", { class: "list-msg", text: emptyText }));
     return;
   }
@@ -911,14 +925,22 @@ function renderList() {
   markSelected();
   queueCardDescs(items);
 }
+let listRequest = 0;
+let listLoading = true;
 async function loadList() {
+  const request = ++listRequest;
   const url = entriesUrl();
   lastListUrl = url;
+  listLoading = true;
+  state.listError = null;
+  renderList();
   try {
     const data = await api(url, { timeoutMs: FIRST_LOAD_TIMEOUT_MS });
+    if (request !== listRequest) { return; }
     state.entries = Array.isArray(data && data.entries) ? data.entries : [];
     state.listError = null;
   } catch (err) {
+    if (request !== listRequest) { return; }
     state.entries = []; state.listError = err;
     /* 把真实失败原因暴露出来，不要伪装成"还没有笔记" */
     var code = err && (err.status || (err.message || "").match(/\b(4\d\d|5\d\d)\b/));
@@ -931,7 +953,9 @@ async function loadList() {
     console.error("[list] " + why + " — " + hint);
     try { flash("笔记加载失败：" + hint, true); } catch (e) {}
   }
+  listLoading = false;
   renderList(); renderPanel();
+  if (viewMode === "list" && state.mode === "read" && !state.current) { renderEmpty(); }
   /* 退化模式下树里的计数只能从列表里算，所以列表更新后要重画一次 */
   if (state.foldersOk === false) { renderFolders(); }
 }
@@ -1010,7 +1034,7 @@ const TYPE_STATUS_OPTIONS = {
 
 function hasActiveFilter() {
   const f = state.filter || {};
-  return !!((f.risk && f.risk.length) || (f.env && f.env.length) || f.system || (f.status && f.status.length));
+  return !!((f.risk && f.risk.length) || (f.env && f.env.length) || f.system || f.tag || (f.status && f.status.length));
 }
 function filterModalVisible() {
   const m = $("filter-modal");
@@ -1027,6 +1051,7 @@ function renderFilterBar() {
   if (f.env && f.env.length) {
     items.push({ key: "env", k: "环境", v: f.env.map(function (x) { return ENV_LABELS[x] || x; }).join("、") });
   }
+  if (f.tag) { items.push({ key: "tag", k: "标签", v: f.tag }); }
   if (f.system) { items.push({ key: "system", k: "组件", v: f.system }); }
   if (f.status && f.status.length) {
     items.push({ key: "status", k: "状态", v: f.status.map(function (x) { return statusLabel("", x) || x; }).join("、") });
@@ -1051,6 +1076,7 @@ function clearFilterKey(key) {
   const f = state.filter;
   if (key === "risk") { f.risk = []; }
   else if (key === "env") { f.env = []; }
+  else if (key === "tag") { f.tag = ""; }
   else if (key === "system") { f.system = ""; }
   else if (key === "status") { f.status = []; }
   /* 走 goList 才会把筛选段写回 hash（U-09）：刷新/后退能还原 */
@@ -1066,6 +1092,7 @@ function clearAllFilters() {
 function filterDraftFromState() {
   const f = state.filter || {};
   return {
+    tag: f.tag || "",
     type: (uiChip && uiChip !== "all") ? uiChip : "",
     risk: (f.risk || []).slice(),
     env: (f.env || []).slice(),
@@ -1204,6 +1231,7 @@ function renderFilterGroups() {
 function applyFilterModal() {
   if (!filterDraft) { return; }
   state.filter = {
+    tag: filterDraft.tag,
     risk: filterDraft.risk.slice(),
     env: filterDraft.env.slice(),
     system: filterDraft.system || "",
@@ -1973,7 +2001,7 @@ function renderHome() {
   homeEl.appendChild(metaLine);
 
   const ask = el("input", { class: "home-ask", type: "text", id: "home-ask",
-    placeholder: "问一句，或按 ⌘K 搜笔记", autocomplete: "off", spellcheck: "false" });
+    placeholder: "问一句，或按 " + shortcut("K") + " 搜笔记", autocomplete: "off", spellcheck: "false" });
   ask.addEventListener("keydown", function (ev) {
     if (ev.key !== "Enter") { return; }
     const q = ask.value.trim();
@@ -2015,7 +2043,7 @@ function renderHome() {
   const recentList = (state.entries || []).slice().sort(function (a, b) { return (b.mtime || 0) - (a.mtime || 0); }).slice(0, 12);
   recent.appendChild(el("p", { class: "home-sec-t", text: "最近编辑 · " + recentList.length }));
   if (!recentList.length) {
-    recent.appendChild(el("p", { class: "home-empty", text: "还没有笔记，左边写第一条。" }));
+    recent.appendChild(el("p", { class: "home-empty", text: "还没有笔记，点击「新建笔记」开始。。" }));
   }
   recentList.forEach(function (entry) {
     const row = el("button", { class: "home-item", type: "button",
@@ -2081,10 +2109,12 @@ function renderEmpty() {
   emptyEl.hidden = false;
   if (state.listError) {
     emptyEl.textContent = "读不到笔记列表：" + state.listError.message;
+  } else if (listLoading) {
+    emptyEl.textContent = "正在加载笔记…";
   } else if (state.current === null && state.entries.length) {
-    emptyEl.textContent = "还没有选中笔记，左边挑一条（或写第一条）。";
+    emptyEl.textContent = "还没有选中笔记。打开笔记列表选择一条，或新建笔记。";
   } else {
-    emptyEl.textContent = "还没有笔记，左边写第一条";
+    emptyEl.textContent = "还没有笔记，点击「新建笔记」开始。";
   }
 }
 /* ---------- 正文头部：风险 / 有效期 / 命令体（不进 paintBody 分片路径） ---------- */
@@ -2183,7 +2213,7 @@ function updateEditHint() {
   let saved = "已保存";
   if (state.dirty) { saved = "未保存"; }
   if (draft) { saved = "草稿已保存 " + hhmm(draft.at); }
-  editHintEl.textContent = [saved, chars + " 字", "⌘S 保存到库"].join(" · ");
+  editHintEl.textContent = [saved, chars + " 字", shortcut("S") + " 保存到库"].join(" · ");
 }
 /* ---------- 编辑定位：双击哪一段就编辑哪一段，保存后回到原处 ---------- */
 function blockIndexOf(el) {
@@ -3156,7 +3186,7 @@ async function renderTodos() {
     box.appendChild(head);
     g.items.forEach(function (t) {
       const row = el("div", { class: "todo-row" + (t.done ? " done" : "") });
-      const boxEl = el("input", { class: "task-box", type: "checkbox" });
+      const boxEl = el("input", { class: "task-box", type: "checkbox", "aria-label": t.text || "待办" });
       boxEl.checked = !!t.done;
       boxEl.addEventListener("change", function () { toggleTodo(t, boxEl.checked); });
       row.appendChild(boxEl);
@@ -3419,7 +3449,7 @@ function decorateTasks() {
     const rest = m[2];
     li.classList.add("task");
     clear(li);
-    const box = el("input", { class: "task-box", type: "checkbox" });
+    const box = el("input", { class: "task-box", type: "checkbox", "aria-label": rest });
     box.checked = m[1].toLowerCase() === "x";
     box.addEventListener("change", function () { toggleTask(box.checked, lineNos[idx]); });
     li.appendChild(box);
@@ -5076,7 +5106,20 @@ function syncSearchPlaceholder() {
   const text = drawerMedia() ? "搜索笔记" : "搜索笔记、标签、内容…";
   if (searchEl.placeholder !== text) { searchEl.placeholder = text; }
 }
+function shortcut(keys) {
+  if (/Mac|iPhone|iPad/.test(navigator.platform || "")) { return "⌘" + keys; }
+  return "Ctrl+" + keys.replace("⇧", "Shift+");
+}
+
 function initSearchPlaceholder() {
+  document.querySelectorAll("#ed-toolbar [title], #body-input").forEach(function (node) {
+    ["title", "placeholder"].forEach(function (attr) {
+      const text = node.getAttribute(attr);
+      if (text && text.includes("⌘")) {
+        node.setAttribute(attr, text.replace(/⌘(⇧?[A-Z])/g, function (_, keys) { return shortcut(keys); }));
+      }
+    });
+  });
   syncSearchPlaceholder();
   window.addEventListener("resize", syncSearchPlaceholder);
 }
@@ -6642,7 +6685,7 @@ function bindEvents() {
   if (railTodosEl) { railTodosEl.addEventListener("click", function () { todoData = null; goHash("#/todos"); }); }
   if (railAuditEl) { railAuditEl.addEventListener("click", function () { auditData = null; goHash("#/audit"); }); }
   if (railHelpEl) {
-    railHelpEl.addEventListener("click", function () { flash("⌘K 搜索 · E 编辑 · ⌘S 保存 · Esc 退出 · [ ] 调宽", false, 3000); });
+    railHelpEl.addEventListener("click", function () { flash(shortcut("K") + " 搜索 · E 编辑 · " + shortcut("S") + " 保存 · Esc 退出 · [ ] 调宽", false, 3000); });
   }
   if (railSettingsEl) {
     railSettingsEl.addEventListener("click", openSettings);
@@ -6941,10 +6984,11 @@ var lastListUrl = "";
 /* 漏斗筛选的 URL 编码（U-09）：多值用逗号分隔，单值原样，空值不写键。
    例：#/list?type=command&folder=K8s&risk=low%2Chigh&env=prod&system=K8s&status=open */
 const FILTER_KEYS = ["risk", "env", "system", "status"];
-function emptyFilter() { return { risk: [], env: [], system: "", status: [] }; }
+function emptyFilter() { return { tag: "", risk: [], env: [], system: "", status: [] }; }
 function cloneFilter(src) {
   const f = src || {};
   return {
+    tag: f.tag || "",
     risk: (f.risk || []).slice(),
     env: (f.env || []).slice(),
     system: f.system || "",
@@ -6961,11 +7005,11 @@ function splitFilterList(raw) {
 }
 function filterKey(f) {
   const x = f || emptyFilter();
-  return [x.risk.join(","), x.env.join(","), x.system, x.status.join(",")].join("|");
+  return JSON.stringify([x.risk, x.env, x.system, x.status, x.tag]);
 }
 function hasRouteFilter(f) {
   const x = f || emptyFilter();
-  return !!(x.risk.length || x.env.length || x.system || x.status.length);
+  return !!(x.risk.length || x.env.length || x.system || x.tag || x.status.length);
 }
 /* 把 "#/list?type=command&folder=K8s" 解析成 {view,type,folder,filter,name,id,key} */
 function parseRoute(raw) {
@@ -6991,6 +7035,7 @@ function parseRoute(raw) {
     route.type = params.type ? String(params.type) : "all";
     route.folder = Object.prototype.hasOwnProperty.call(params, "folder") ? normFolder(params.folder) : null;
     route.filter = {
+      tag: params.tag || "",
       risk: splitFilterList(params.risk),
       env: splitFilterList(params.env),
       system: params.system ? String(params.system) : "",
@@ -7038,6 +7083,7 @@ function listHash(type, folder, filter) {
   if (folder !== null && folder !== undefined) { qs.push("folder=" + encodeURIComponent(folder)); }
   if (f.risk.length) { qs.push("risk=" + encodeURIComponent(f.risk.join(","))); }
   if (f.env.length) { qs.push("env=" + encodeURIComponent(f.env.join(","))); }
+  if (f.tag) { qs.push("tag=" + encodeURIComponent(f.tag)); }
   if (f.system) { qs.push("system=" + encodeURIComponent(f.system)); }
   if (f.status.length) { qs.push("status=" + encodeURIComponent(f.status.join(","))); }
   return "#/list" + (qs.length ? "?" + qs.join("&") : "");
@@ -7212,6 +7258,9 @@ async function applyView(opts) {
     uiChip = route.type || "all";
     state.filter = cloneFilter(route.filter);
     state.folderPath = route.folder;
+    if (route.folder && parseRoute(prevHash).folder !== route.folder) {
+      expandFolderAncestors(route.folder);
+    }
     renderFolders();
     exitComponentsView();
     showListView();
@@ -7359,6 +7408,7 @@ async function boot() {
   if (bootRoute.view === "list") {
     uiChip = bootRoute.type || "all";
     state.folderPath = bootRoute.folder;
+    if (bootRoute.folder) { expandFolderAncestors(bootRoute.folder); }
     state.filter = cloneFilter(bootRoute.filter);
   }
   /* 先拿文件夹再拉列表：退化时文件夹接口会改写筛选条件，顺序反了会拉两次 */
@@ -7626,6 +7676,24 @@ function uiSyncCounts() {
   if (fav) { fav.textContent = String(pinnedList().length); }
 }
 
+function noteTagLink(tag, className) {
+  return el("a", {
+    class: className + " " + tagTone(tag) + " note-tag-link",
+    href: listHash("all", null, { tag }),
+    text: "#" + tag,
+    title: "按标签筛选：" + tag,
+    onclick: function (ev) {
+      if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) { return; }
+      ev.preventDefault();
+      pinnedOnly = false;
+      clearCompFilter();
+      goList({ type: "all", folder: null, filter: { tag } });
+      if (listPanelMedia()) { closeListDrawer(); openListPanel(); }
+      else if (mnavNarrow()) { openListDrawer(); }
+    }
+  });
+}
+
 function uiRenderDoc() {
   const cur = state.current;
   const meta = (cur && cur.meta) || {};
@@ -7634,7 +7702,7 @@ function uiRenderDoc() {
     clear(tagsEl);
     if (cur) {
       (meta.tags || []).map(String).filter(Boolean).forEach(function (t) {
-        tagsEl.appendChild(el("span", { class: "tag " + tagTone(t), text: "#" + t, title: "#" + t }));
+        tagsEl.appendChild(noteTagLink(t, "tag"));
       });
     }
   }
@@ -7692,7 +7760,7 @@ function uiRenderInfo() {
   if (tagsEl) {
     clear(tagsEl);
     const tags = (meta.tags || []).map(String);
-    tags.forEach(function (t) { tagsEl.appendChild(el("span", { class: "pill " + tagTone(t), text: "#" + t, title: "#" + t })); });
+    tags.forEach(function (t) { tagsEl.appendChild(noteTagLink(t, "pill")); });
     if (!tags.length) { tagsEl.appendChild(el("span", { class: "empty-row", text: "暂无标签" })); }
     const add = el("span", { class: "pill-add", id: "ui-tag-add", role: "button", tabindex: "0", text: "＋ 添加标签" });
     add.addEventListener("click", function () { uiSoon("标签编辑还没接上，先在属性面板里改。"); });
@@ -7843,7 +7911,7 @@ function uiBind() {
   const filterClose = document.getElementById("filter-close");
   if (filterClose) { filterClose.addEventListener("click", closeFilterModal); }
   const filterReset = document.getElementById("filter-reset");
-  if (filterReset) { filterReset.addEventListener("click", function () { filterDraft = filterDraftFromState(); filterDraft.type = ""; filterDraft.risk = []; filterDraft.env = []; filterDraft.system = ""; filterDraft.status = []; renderFilterGroups(); }); }
+  if (filterReset) { filterReset.addEventListener("click", function () { filterDraft = filterDraftFromState(); filterDraft.type = ""; filterDraft.tag = ""; filterDraft.risk = []; filterDraft.env = []; filterDraft.system = ""; filterDraft.status = []; renderFilterGroups(); }); }
   const filterApply = document.getElementById("filter-apply");
   if (filterApply) { filterApply.addEventListener("click", applyFilterModal); }
   document.addEventListener("keydown", function (ev) {

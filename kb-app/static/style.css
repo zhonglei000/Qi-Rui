@@ -1759,27 +1759,9 @@ html[data-bg="night"] .read .body.vditor-reset { color: var(--text-1); }
   /* 手机：吸顶 cmdbar 的 z-index 是 65，抽屉在 40 时页签被压在下面点不到 */
   .drawer { z-index: 66; }
 }
-/* 窄屏表格：不再横向滚动，按行堆叠成卡片，每个单元格带上自己的表头（data-label 来自 md.js） */
+/* 窄屏保留表头与列关系，宽表在自己的容器内滚动。 */
 @media (max-width: 640px) {
-  .body .table-wrap, .wx-md .table-wrap { overflow: visible; border: 0; border-radius: 0; }
-  .body table, .wx-md table { display: block; width: 100%; min-width: 0; font-size: 13.5px; line-height: 1.72; }
-  .body table thead, .wx-md table thead { display: none; }
-  .body table tbody, .wx-md table tbody,
-  .body table tr, .wx-md table tr { display: block; }
-  .body table tr, .wx-md table tr {
-    border: 1px solid var(--line-c); border-radius: var(--r3);
-    background: var(--bg-2); padding: 4px 0; margin: 0 0 var(--s4);
-  }
-  .body table td, .wx-md table td {
-    display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px;
-    border: 0; padding: 6px 12px;
-  }
-  .body table td::before, .wx-md table td::before {
-    content: attr(data-label); color: var(--text-3); font-size: 12px; line-height: 1.9;
-  }
-  .body table td:empty, .wx-md table td:empty { display: none; }
-  .body table td code, .wx-md table td code { word-break: break-word; }
-  .body tbody tr:hover, .wx-md tbody tr:hover { background: var(--bg-2); }
+  .body table, .wx-md table { font-size: 13.5px; line-height: 1.6; }
 }
 @media (max-width: 430px) {
   #body h1, .body h1 { font-size: 22px; }
@@ -3960,7 +3942,7 @@ html[data-bg="night"] mark.hit { background: rgba(255, 196, 0, .34); color: inhe
 }
 
 /* 平板竖屏：工具栏换行，保证 scrollWidth ≤ clientWidth（不能横滚） */
-@media (min-width: 601px) and (max-width: 768px) {
+@media (min-width: 601px) and (max-width: 1024px) {
   .ed-toolbar {
     flex-wrap: wrap; overflow-x: hidden; overflow-y: visible;
     height: auto; min-height: 40px; padding: 2px 10px; row-gap: 2px;
@@ -3983,3 +3965,19 @@ html[data-bg="night"] mark.hit { background: rgba(255, 196, 0, .34); color: inhe
 /* U-10 · 新建类型菜单：条目变多，限高可滚，分组用小标题 */
 .tpl-menu { min-width: 200px; max-height: 60vh; overflow-y: auto; }
 .tpl-head { padding: var(--s2) var(--s3) 2px; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-3); }
+
+
+.note-tag-link { text-decoration: none; }
+.note-tag-link:hover { text-decoration: underline; }
+
+@media (pointer: coarse) {
+  #ui-chips .chip, #ui-filter, #ui-nav-open, #btn-menu, .note-tag-link {
+    min-height: 44px;
+  }
+
+  #ui-filter, #ui-nav-open, #btn-menu { min-width: 44px; }
+
+  .body .task-box, .todo-row .task-box {
+    width: 44px; height: 44px; margin-top: 0;
+  }
+}
