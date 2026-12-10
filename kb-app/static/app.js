@@ -105,7 +105,9 @@ const state = {
   folderPath: null,
   folders: [],
   unfiled: 0,
-  folderTotal: 0,
+  folderTotal: null,
+  folderPinned: null,
+  editRevision: null,
   foldersOk: null,
   folderError: "",
   folderCollapsed: {},
@@ -685,7 +687,7 @@ function renderFolders() {
     ? state.entries.filter(function (e) { return !normFolder(e.folder); }).length
     : state.unfiled;
   /* 「全部笔记」是归零位：排最上面；未分类（显式筛选项）紧随其后 */
-  const total = state.folderTotal || (degraded ? state.entries.length : 0);
+  const total = state.folderTotal ?? (degraded ? (listTotal ?? state.entries.length) : 0);
   const all = el("div", { class: "frow fall" + (state.folderPath === null ? " on" : ""), dataset: { path: "__all__" } });
   const allBtn = el("button", { class: "fnode", type: "button", title: "全部笔记" }, [
     el("span", { class: "fname", text: "全部笔记" }),
@@ -745,12 +747,16 @@ async function loadFolders() {
     }).filter(function (f) { return !!f.path; });
     state.unfiled = Math.max(0, Number(data && data.unfiled) || 0);
     state.folderTotal = Math.max(0, Number(data && data.total) || 0);
+    state.folderPinned = data?.pinned ?? null;
+    uiSyncCounts();
     state.foldersOk = true;
     state.folderError = "";
   } catch (err) {
     /* 404/500/断网都只退化，不让整页崩：树只留「未分类」，列表回到全部笔记 */
     state.foldersOk = false;
     state.folders = [];
+    state.folderTotal = state.folderPinned = null;
+    uiSyncCounts();
     state.folderError = (err && err.message) || "请求失败";
     /* 退化后不保留任何筛选：列表回到全部笔记，避免用户看到一个莫名其妙变短的列表 */
     state.folderPath = null;
@@ -775,7 +781,7 @@ async function retryFolders() {
 
 function entriesUrl() {
   let url = "/api/entries?limit=200";
-  if (state.folderPath !== null && state.foldersOk !== false) {
+  if (state.folderPath !== null) {
     url += "&folder=" + encodeURIComponent(state.folderPath) + "&subtree=1";
   }
   if (uiChip && uiChip !== "all") { url += "&type=" + encodeURIComponent(uiChip); }
@@ -784,6 +790,9 @@ function entriesUrl() {
   if (f.env && f.env.length) { url += "&env=" + encodeURIComponent(f.env.join(",")); }
   if (f.system) { url += "&system=" + encodeURIComponent(f.system); }
   if (f.tag) { url += "&tag=" + encodeURIComponent(f.tag); }
+  if (f.status?.length) { url += "&status=" + encodeURIComponent(f.status.join(",")); }
+  if (pinnedOnly) { url += "&pinned=1"; }
+  if (state.compFilter) { url += "&component=" + encodeURIComponent(state.compFilter); }
   return url;
 }
 
@@ -793,7 +802,7 @@ function visibleEntries() {
   const folder = state.folderPath;
   const comp = state.compFilter;
   return state.entries.filter(function (e) {
-    if (comp && (e.systems || []).map(String).indexOf(comp) < 0) { return false; }
+    if (comp && !(e.systems || []).some(name => String(name).trim().toLowerCase() === comp.toLowerCase())) { return false; }
     const statusFilter = (state.filter && state.filter.status) || [];
     if (statusFilter.length && statusFilter.indexOf(String(e.status || "").trim()) < 0) { return false; }
     if (!filteredByServer && folder !== null) {
@@ -892,9 +901,10 @@ function renderList() {
   const label = folder === null ? "全部笔记" : (folder === "" ? "未分类" : folder);
   const title = listTitleText(label);
   if (listTitleEl) { listTitleEl.textContent = title; listTitleEl.title = title; }
-  if (listCountEl) { listCountEl.textContent = items.length + " 篇"; }
+  const count = state.query.trim() ? items.length : (listTotal ?? items.length);
+  if (listCountEl) { listCountEl.textContent = count + " 篇"; }
   uiSyncCounts();
-  syncListCloseLabel(items.length);
+  syncListCloseLabel(count);
   renderFilterBar();
   if (!items.length) {
     const filtering = hasActiveFilter() || (uiChip && uiChip !== "all");
@@ -922,41 +932,55 @@ function renderList() {
     if (key !== lastKey) { lastKey = key; listEl.appendChild(el("div", { class: "grp", text: key })); }
     listEl.appendChild(cardNode(entry));
   });
+  if (listNextOffset !== null) {
+    listEl.appendChild(el("button", {
+      class: "btn list-more", type: "button", disabled: listAppending,
+      text: listAppending ? "正在加载…" : "加载更多",
+      onclick: function () { loadList(listNextOffset); }
+    }));
+  }
   markSelected();
   queueCardDescs(items);
 }
 let listRequest = 0;
 let listLoading = true;
-async function loadList() {
-  const request = ++listRequest;
+let listAppending = false;
+let listTotal = null;
+let listNextOffset = null;
+async function loadList(offset = null) {
   const url = entriesUrl();
+  const append = offset !== null;
+  if (append && (listLoading || listAppending || url !== lastListUrl || offset !== listNextOffset)) { return; }
+  const request = ++listRequest;
+  const scroll = listEl.scrollTop;
   lastListUrl = url;
-  listLoading = true;
+  listLoading = !append;
+  listAppending = append;
   state.listError = null;
   renderList();
+  if (append) { listEl.scrollTop = scroll; }
   try {
-    const data = await api(url, { timeoutMs: FIRST_LOAD_TIMEOUT_MS });
+    const pageUrl = append ? url + "&offset=" + offset : url;
+    const data = await api(pageUrl, { timeoutMs: FIRST_LOAD_TIMEOUT_MS });
     if (request !== listRequest) { return; }
-    state.entries = Array.isArray(data && data.entries) ? data.entries : [];
-    state.listError = null;
+    const rows = Array.isArray(data && data.entries) ? data.entries : [];
+    const known = new Set(append ? state.entries.map(row => row.id) : []);
+    state.entries = (append ? state.entries : []).concat(rows.filter(row => !known.has(row.id)));
+    listTotal = data?.total ?? state.entries.length;
+    listNextOffset = data?.next_offset ?? null;
   } catch (err) {
     if (request !== listRequest) { return; }
-    state.entries = []; state.listError = err;
-    /* 把真实失败原因暴露出来，不要伪装成"还没有笔记" */
-    var code = err && (err.status || (err.message || "").match(/\b(4\d\d|5\d\d)\b/));
-    var why = code ? ("HTTP " + code) : (err && err.message ? err.message : "请求失败");
-    var hint = (String(why).indexOf("401") >= 0 || String(why).indexOf("403") >= 0)
-      ? "未登录或登录已过期（请刷新并输入用户名密码）"
-      : (String(why).indexOf("5") === 0 || String(why).indexOf("HTTP 5") >= 0)
-        ? "服务端异常，稍后重试"
-        : "网络或跨域问题";
-    console.error("[list] " + why + " — " + hint);
-    try { flash("笔记加载失败：" + hint, true); } catch (e) {}
+    if (!append) {
+      state.entries = [];
+      listTotal = listNextOffset = null;
+      state.listError = err;
+    }
+    flash("笔记加载失败：" + err.message, true);
   }
-  listLoading = false;
+  listLoading = listAppending = false;
   renderList(); renderPanel();
+  if (append) { listEl.scrollTop = scroll; }
   if (viewMode === "list" && state.mode === "read" && !state.current) { renderEmpty(); }
-  /* 退化模式下树里的计数只能从列表里算，所以列表更新后要重画一次 */
   if (state.foldersOk === false) { renderFolders(); }
 }
 /* 历史调用点写的是 loadEntries()，实际列表刷新实现是 loadList() */
@@ -983,23 +1007,18 @@ function renderCompChip() {
   if (name) { compChipEl.title = "清除组件筛选：" + name; }
 }
 function clearCompFilter() {
+  const changed = !!state.compFilter;
   state.compFilter = null;
   exitComponentsView();
   renderCompChip();
-  renderList();
+  if (changed) { loadList(); }
 }
 function filterByComponent(name) {
   state.compFilter = String(name || "");
   exitComponentsView();
   renderCompChip();
-  if (location.hash === listHash(uiChip, state.folderPath)) {
-    /* 已经在列表视图上：只重画列表，不必再走一次路由 */
-    showListView();
-    renderList();
-  } else {
-    goList({});
-  }
-  if (window.matchMedia("(max-width: 900px)").matches && typeof openListDrawer === "function") { openListDrawer(); }
+  goList({});
+  if (window.matchMedia("(max-width: 900px)").matches) { openListDrawer(); }
 }
 
 /* 列表标题：收藏 / 组件 / 文件夹，再按当前类型 chip 追加后缀 */
@@ -1856,7 +1875,7 @@ function homeStats() {
     return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
   })();
   const today = list.filter(function (e) { return (e.date || (e.id || "").slice(0, 10)) === todayStr; }).length;
-  return { total: list.length, week: week, untagged: untagged, today: today };
+  return { total: state.folderTotal ?? list.length, week: week, untagged: untagged, today: today };
 }
 
 function homeShortcut(label, icon, onclick) {
@@ -1990,7 +2009,12 @@ function renderHome() {
 
 
   const metaLine = el("div", { class: "home-meta" });
-  [["" + stats.total, "篇笔记", function () { showNotes({ since: 0 }); }],
+  [["" + stats.total, "篇笔记", function () {
+     pinnedOnly = false;
+     state.compFilter = null;
+     renderCompChip();
+     goList({ type: "all", folder: null, filter: emptyFilter() });
+   }],
    ["—", "未完成待办", function () { todoData = null; goHash("#/todos"); }, "home-todo-count"],
    ["" + stats.untagged, "待补标签", function () { auditKind = "untagged"; goHash("#/audit"); }]]
     .forEach(function (row) {
@@ -2264,6 +2288,7 @@ function setMode(mode) {
   const current = state.current;
   if (editing && !current) { flash("还没有选中笔记", true); return; }
   state.mode = editing ? "edit" : "read";
+  state.editRevision = editing ? (current.revision ?? null) : null;
   /* 只在编辑态收窄顶栏/工具栏（≤480px 的布局钩子） */
   document.documentElement.classList.toggle("is-editing", editing);
   tbViewEl.hidden = editing; tbEditEl.hidden = !editing;
@@ -2336,7 +2361,7 @@ async function selectEntry(id) {
   try {
     const data = await api("/api/entry/" + encodeURIComponent(id));
     if (token !== loadToken) { return; }
-    state.current = { id: id, meta: (data && data.meta) || {}, body: (data && data.body) || "" };
+    state.current = data;
     viewMode = "read";
     closeListPanel();
     rememberLastEntry(id);
@@ -2389,7 +2414,36 @@ function renderReadError(id, err) {
   bodyEl.appendChild(card);
   if (midEl) { midEl.scrollTop = 0; }
 }
+async function showSaveConflict(current) {
+  writeDraftNow();
+  try {
+    const latest = await api("/api/entry/" + encodeURIComponent(current.id));
+    if (state.current !== current || state.mode !== "edit") { return; }
+    const compare = el("div", { class: "revision-compare" }, [
+      el("section", {}, [el("h3", { text: "服务器 · " + latest.meta.title }), el("pre", { text: latest.body })]),
+      el("section", {}, [el("h3", { text: "我的草稿 · " + titleInputEl.value }), el("pre", { text: bodyInputEl.value })])
+    ]);
+    openModal("保存冲突", [
+      el("p", { text: "服务器上已有更新。草稿已保留，请核对两份内容并手动合并，再保存。" }),
+      compare
+    ], [
+      el("button", { class: "btn-mini", type: "button", text: "取消", onclick: closeModal }),
+      el("button", { class: "btn", type: "button", text: "以最新版本为基准继续编辑", onclick: function () {
+        if (state.current !== current || state.mode !== "edit") { closeModal(); return; }
+        state.current = latest;
+        state.editRevision = latest.revision;
+        writeDraftNow();
+        closeModal();
+        bodyInputEl.focus();
+      } })
+    ]);
+  } catch (err) {
+    flash("无法读取服务器最新版本，草稿已保留：" + err.message, true);
+  }
+}
+
 async function saveEntry() {
+  if (btnSave.disabled) { return false; }
   const current = state.current;
   if (!current) { flash("还没有选中笔记", true); return false; }
   if (!current.id) {
@@ -2397,24 +2451,39 @@ async function saveEntry() {
     btnSave.disabled = true;
     try {
       const id = await flushDraft();
-      if (id) { await selectEntry(id); flash("已保存"); return true; }
+      if (id && state.current === current && !hasUnsaved()) { await selectEntry(id); flash("已保存"); return true; }
       return false;
     } finally { btnSave.disabled = false; }
   }
   const title = titleInputEl.value.trim();
   if (!title) { flash("标题不能为空", true); titleInputEl.focus(); return false; }
+  const body = bodyInputEl.value;
   btnSave.disabled = true;
   try {
-    const meta = Object.assign({}, current.meta, { title: title });
-    await api("/api/entry/" + encodeURIComponent(current.id), { method: "PUT", body: { meta: meta, body: bodyInputEl.value } });
-    current.meta = meta; current.body = bodyInputEl.value;
+    const saved = await api("/api/entry/" + encodeURIComponent(current.id), {
+      method: "PUT", body: { meta: { title }, body, revision: state.editRevision }
+    });
+    current.meta.title = title;
+    current.body = body;
+    current.revision = saved.revision;
+    if (state.current !== current || state.mode !== "edit") { return true; }
+    state.editRevision = saved.revision;
+    if (hasUnsaved()) {
+      writeDraftNow();
+      flash("已保存提交时的版本，后续输入仍在草稿中");
+      return false;
+    }
     dropDraft(current.id);
     state.dirty = false; setMode("read"); renderPanel(); flash("已保存");
     await loadList();
     loadFolders();
     return true;
   } catch (err) {
-    flash("保存失败：" + err.message, true);
+    if (err.status === 409 && state.current === current && state.mode === "edit") {
+      await showSaveConflict(current);
+    } else {
+      flash("保存失败：" + err.message, true);
+    }
     return false;
   } finally {
     btnSave.disabled = false;
@@ -2539,7 +2608,8 @@ async function setEntryStatus(next) {
   applyStatusEverywhere(cur, next);
   syncStatusUi();
   try {
-    await api("/api/entry/" + encodeURIComponent(cur.id), { method: "PUT", body: { meta: { status: next } } });
+    await updateEntryMetadata(cur, { meta: { status: next } });
+    await loadList();
     flash("状态已改为「" + (statusLabel(type, next) || next) + "」");
   } catch (err) {
     applyStatusEverywhere(cur, prev);
@@ -2848,11 +2918,9 @@ async function submitMove(raw, errEl, btn) {
   if (btn) { btn.disabled = true; }
   const meta = Object.assign({}, current.meta || {});
   meta.folder = path;  /* 空串 = 移出到未分类（后端按契约不落盘该键） */
-  const body = state.mode === "edit" ? bodyInputEl.value : current.body;
   try {
-    await api("/api/entry/" + encodeURIComponent(current.id), { method: "PUT", body: { meta: meta, body: body, folder: path } });
+    await updateEntryMetadata(current, { folder: path });
     current.meta = meta;
-    if (state.mode === "edit") { state.dirty = false; }
     closeModal();
     metaLine(current);
     renderPanel();
@@ -2904,25 +2972,34 @@ async function refreshPills() {
 let pinnedOnly = false;
 let draftData = null;
 
-function pinnedList() {
-  return (state.entries || []).filter(function (e) { return !!e.pinned; });
-}
 function togglePinnedOnly() {
   pinnedOnly = !pinnedOnly;
   if (railFavEl) { railFavEl.classList.toggle("on", pinnedOnly); }
-  renderList();
+  goList({});
 }
+async function updateEntryMetadata(current, patch) {
+  const previous = current.revision;
+  const saved = await api("/api/entry/" + encodeURIComponent(current.id), {
+    method: "PUT", body: { ...patch, revision: previous }
+  });
+  current.revision = saved.revision;
+  if (state.current === current && state.mode === "edit" && state.editRevision === previous) {
+    state.editRevision = saved.revision;
+    writeDraftNow();
+  }
+}
+
 async function togglePin() {
   const current = state.current;
   if (!current) { flash("还没有选中笔记", true); return; }
   if (!current.id) { flash("保存后才能置顶", true); return; }
-  const before = !!current.meta.pinned;
+  const before = /^(true|yes|1|on|是)$/i.test(String(current.meta.pinned).trim());
   const next = Object.assign({}, current.meta, { pinned: !before });
   current.meta = next;
   renderPanel(); renderList();
   try {
-    await api("/api/entry/" + encodeURIComponent(current.id), { method: "PUT", body: { meta: next, body: current.body } });
-    await loadList();
+    await updateEntryMetadata(current, { meta: { pinned: next.pinned } });
+    await Promise.all([loadList(), loadFolders()]);
     flash(next.pinned ? "已置顶" : "已取消置顶");
   } catch (err) {
     current.meta = Object.assign({}, current.meta, { pinned: before });
@@ -2932,7 +3009,7 @@ async function togglePin() {
 }
 function syncPinBtn() {
   if (!btnPinEl) { return; }
-  const pinned = !!(state.current && state.current.meta && state.current.meta.pinned);
+  const pinned = /^(true|yes|1|on|是)$/i.test(String(state.current?.meta?.pinned).trim());
   btnPinEl.textContent = pinned ? "★" : "☆";
   btnPinEl.title = pinned ? "取消收藏" : "收藏";
   btnPinEl.classList.toggle("on", pinned);
@@ -3062,16 +3139,21 @@ async function showTodos() {
   if (tocEl) { tocEl.hidden = true; }
   midEl.scrollTop = 0;
   todoNoteCache = null;
+  todoData = null;
   renderTodos();
 }
-/* 待办归属候选：/api/entries?limit=200 兜底，不依赖当前列表筛选/是否加载过 */
+/* 待办归属候选独立于当前列表筛选。 */
 let todoNoteCache = null;
 async function todoNoteOptions() {
   if (todoNoteCache) { return todoNoteCache; }
   let list = [];
   try {
-    const data = await api("/api/entries?limit=200", { timeoutMs: FIRST_LOAD_TIMEOUT_MS });
-    list = Array.isArray(data && data.entries) ? data.entries : [];
+    let offset = 0;
+    do {
+      const data = await api("/api/entries?limit=200&offset=" + offset, { timeoutMs: FIRST_LOAD_TIMEOUT_MS });
+      list = list.concat(data.entries || []);
+      offset = data.next_offset ?? null;
+    } while (offset !== null);
   } catch (err) {
     list = Array.isArray(state.entries) ? state.entries.slice() : [];
   }
@@ -3147,7 +3229,7 @@ async function renderTodos() {
       const cur = await api("/api/entry/" + encodeURIComponent(id));
       const body = (cur && cur.body) || "";
       const next = body.replace(/\s+$/, "") + "\n\n- [ ] " + text + "\n";
-      await api("/api/entry/" + encodeURIComponent(id), { method: "PUT", body: { body: next } });
+      await api("/api/entry/" + encodeURIComponent(id), { method: "PUT", body: { body: next, revision: cur.revision } });
       todoData = null;
       todoNoteCache = null;
       flash("已添加待办");
@@ -3188,27 +3270,25 @@ async function renderTodos() {
     todosViewEl.appendChild(box);
   });
 }
+function patchTask(id, task, revision, done) {
+  return api("/api/entry/" + encodeURIComponent(id) + "/task", {
+    method: "PATCH", body: { line: task.line, revision, done }
+  });
+}
+
 async function toggleTodo(item, checked) {
-  const before = !!item.done;
   try {
-    const entry = await api("/api/entry/" + encodeURIComponent(item.id));
-    const lines = String(entry.body || "").split("\n");
-    const idx = Number(item.line) - 1;
-    if (!(idx >= 0 && idx < lines.length)) { throw new Error("行号越界"); }
-    const patched = lines[idx].replace(/\[([ xX])\]/, checked ? "[x]" : "[ ]");
-    if (patched === lines[idx]) { throw new Error("该行没有勾选框"); }
-    lines[idx] = patched;
-    await api("/api/entry/" + encodeURIComponent(item.id), { method: "PUT", body: { meta: entry.meta, body: lines.join("\n") } });
-    item.done = checked;
-    if (todoData) { todoData.open = (todoData.items || []).filter(function (t) { return !t.done; }).length; }
-    const todoPillCount = $("todo-count");
-    if (todoPillCount) { todoPillCount.textContent = String((todoData && todoData.open) || 0); }
-    renderTodos();
+    const updated = await patchTask(item.id, item, item.revision, checked);
+    if (state.current?.id === item.id && state.mode !== "edit") {
+      state.current = updated;
+      if (viewMode === "read") { paintBody(); }
+    }
   } catch (err) {
-    item.done = before;
-    renderTodos();
-    flash("勾选失败，已回滚：" + err.message, true);
+    flash("勾选失败：" + err.message, true);
   }
+  todoData = null;
+  if (viewMode === "todos") { await renderTodos(); }
+  refreshPills();
 }
 async function jumpToTodo(id, line) {
   hideAllPanes();
@@ -3422,48 +3502,72 @@ function syncTocAuto() {
   tocEl.hidden = avail < TOC_MIN_COL;
 }
 
-function taskLineNos(body) {
-  const lines = String(body || "").split("\n");
-  const out = [];
-  lines.forEach(function (l, i) { if (/^\s*[-*+]\s+\[[ xX]\]\s+/.test(l)) { out.push(i); } });
-  return out;
-}
 function decorateTasks() {
   const current = state.current;
-  /* 超大文档：源文没有待办语法就直接返回，省掉整篇 li 遍历与 textContent 取文本 */
-  if (!/^\s*[-*+]\s+\[[ xX]\]\s+/m.test(String((current && current.body) || ""))) { return; }
-  const lineNos = taskLineNos(current && current.body);
-  let n = 0;
-  Array.prototype.forEach.call(bodyEl.querySelectorAll("li"), function (li) {
-    const m = /^\[([ xX])\]\s+([\s\S]*)$/.exec((li.textContent || "").trim());
-    if (!m) { return; }
-    const idx = n++;
-    const rest = m[2];
-    li.classList.add("task");
-    clear(li);
-    const box = el("input", { class: "task-box", type: "checkbox", "aria-label": rest });
-    box.checked = m[1].toLowerCase() === "x";
-    box.addEventListener("change", function () { toggleTask(box.checked, lineNos[idx]); });
-    li.appendChild(box);
-    li.appendChild(el("span", { text: rest }));
+  if (!current?.tasks?.length) { return; }
+  const candidates = new Map();
+  const template = document.createElement("template");
+  current.tasks.forEach(function (task) {
+    template.innerHTML = renderMd(task.text);
+    const key = template.content.textContent.trim();
+    const matches = candidates.get(key) || [];
+    matches.push(task);
+    candidates.set(key, matches);
   });
-}
-async function toggleTask(checked, lineNo) {
-  const current = state.current;
-  if (!current || lineNo === undefined) { flash("找不到待办行", true); return; }
-  const before = current.body;
-  const lines = String(before).split("\n");
-  lines[lineNo] = lines[lineNo].replace(/\[([ xX])\]/, checked ? "[x]" : "[ ]");
-  const body = lines.join("\n");
-  current.body = body;
-  paintBody();
-  try {
-    await api("/api/entry/" + encodeURIComponent(current.id), { method: "PUT", body: { meta: current.meta, body: body } });
-  } catch (err) {
-    current.body = before;
-    paintBody();
-    flash("勾选失败，已回滚：" + err.message, true);
-  }
+  const rows = [];
+  const labels = new Map();
+  bodyEl.querySelectorAll("li").forEach(function (li) {
+    if (li.closest("blockquote")) { return; }
+    if (li.dataset.taskLabel !== undefined) {
+      const label = li.dataset.taskLabel;
+      labels.set(label, (labels.get(label) || 0) + 1);
+      return;
+    }
+    const content = li.firstElementChild?.tagName === "P" ? li.firstElementChild : li;
+    const firstText = content.firstChild?.textContent || "";
+    const marker = /^\[([ xX])\]\s*/.exec(firstText);
+    if (!marker || content.firstChild.nodeType !== Node.TEXT_NODE) { return; }
+    const label = Array.from(content.childNodes).filter(node => !/^(UL|OL)$/.test(node.nodeName))
+      .map(node => node.textContent).join("").slice(marker[0].length).trim();
+    labels.set(label, (labels.get(label) || 0) + 1);
+    rows.push({ li, content, firstText, marker, label });
+  });
+  rows.forEach(function ({ li, content, firstText, marker, label }) {
+    if (li.classList.contains("task")) { return; }
+    const matches = candidates.get(label) || [];
+    const checked = marker[1].toLowerCase() === "x";
+    const task = labels.get(label) === 1 && matches.length === 1 && matches[0].done === checked
+      ? matches[0] : null;
+    const box = el("input", { class: "task-box", type: "checkbox", "aria-label": label || "待办" });
+    box.checked = marker[1].toLowerCase() === "x";
+    box.disabled = !task;
+    if (!task) { box.title = "请在待办中心勾选这条待办"; }
+    if (task) {
+      box.addEventListener("change", async function () {
+        box.disabled = true;
+        try {
+          const updated = await patchTask(current.id, task, current.revision, box.checked);
+          todoData = null;
+          if (state.current === current && state.mode !== "edit") {
+            state.current = updated;
+            paintBody();
+          }
+          refreshPills();
+        } catch (err) {
+          box.checked = task.done;
+          box.disabled = false;
+          if (err.status === 409 && state.current === current && state.mode !== "edit") {
+            await selectEntry(current.id);
+          }
+          flash("勾选失败：" + err.message, true);
+        }
+      });
+    }
+    li.dataset.taskLabel = label;
+    content.firstChild.textContent = firstText.slice(marker[0].length);
+    content.insertBefore(box, content.firstChild);
+    li.classList.add("task");
+  });
 }
 
 function findEntryByName(name) {
@@ -3669,6 +3773,7 @@ function draftHasContent() {
 async function flushDraft() {
   if (!state.current || state.current.id) { return null; }
   if (!draftHasContent()) { dropDraft(NEW_KEY); return null; }
+  const current = state.current;
   const body = String(bodyInputEl.value || "");
   const title = titleInputEl.value.trim() || guessTitle(body) || "未命名笔记";
   const meta = state.current.meta || {};
@@ -3683,11 +3788,15 @@ async function flushDraft() {
     const res = await api("/api/entry", { method: "POST", body: payload });
     const id = res && (res.id || (res.entry && res.entry.id));
     if (!id) { throw new ApiError("后端没有返回 id", 502, res); }
+    if (state.current !== current) { return id; }
     dropDraft(NEW_KEY);
-    state.current.id = id;
-    state.current.meta = Object.assign({}, meta, { title: title });
-    state.current.body = body;
-    state.dirty = false;
+    current.id = id;
+    current.meta = Object.assign({}, meta, { title });
+    current.body = body;
+    current.revision = res.revision;
+    state.editRevision = res.revision;
+    state.dirty = hasUnsaved();
+    if (state.dirty) { writeDraftNow(); }
     await loadList();
     loadFolders();
     return id;
@@ -3796,8 +3905,8 @@ function readDraft(id) {
     return d && typeof d.at === "number" ? d : null;
   } catch (err) { return null; }
 }
-function writeDraft(id, title, body) {
-  try { localStorage.setItem(draftKey(id), JSON.stringify({ title: title, body: body, at: Date.now() })); } catch (err) { /* 隐私模式忽略 */ }
+function writeDraft(id, title, body, revision = null) {
+  try { localStorage.setItem(draftKey(id), JSON.stringify({ title, body, revision, at: Date.now() })); } catch (err) { /* 隐私模式忽略 */ }
 }
 function dropDraft(id) {
   try { localStorage.removeItem(draftKey(id)); } catch (err) { /* 忽略 */ }
@@ -3816,16 +3925,12 @@ function fmtTs(ts) {
 function writeDraftNow() {
   const cur = state.current;
   if (!cur || state.mode !== "edit") { return false; }
-  writeDraft(entryKey(cur), titleInputEl.value, bodyInputEl.value);
+  writeDraft(entryKey(cur), titleInputEl.value, bodyInputEl.value, state.editRevision);
   return true;
 }
 function scheduleDraft() {
   if (!writeDraftNow()) { return; }
   updateEditHint();
-}
-function entryMtime(id) {
-  const hit = state.entries.filter(function (e) { return e.id === id; })[0];
-  return hit && hit.mtime ? Number(hit.mtime) * 1000 : 0;
 }
 function syncDraftBar() {
   if (!draftBarEl) { return; }
@@ -3834,8 +3939,7 @@ function syncDraftBar() {
   if (!draft) { draftBarEl.hidden = true; return; }
   const sameTitle = String(draft.title || "") === String(current.meta.title || "");
   const sameBody = String(draft.body || "") === String(current.body || "");
-  const newer = !current.id || !entryMtime(current.id) || draft.at > entryMtime(current.id);
-  if ((sameTitle && sameBody) || !newer) { draftBarEl.hidden = true; return; }
+  if (sameTitle && sameBody) { draftBarEl.hidden = true; return; }
   draftTextEl.textContent = "这条有未保存的草稿（" + hhmm(draft.at) + "）";
   draftBarEl.hidden = false;
 }
@@ -3846,7 +3950,9 @@ function restoreDraft() {
   setMode("edit");
   titleInputEl.value = draft.title || "";
   bodyInputEl.value = draft.body || "";
+  state.editRevision = draft.revision ?? null;
   state.dirty = true;
+  writeDraftNow();
   autoGrowBody();
   updateEditHint();
   if (draftBarEl) { draftBarEl.hidden = true; }
@@ -4115,7 +4221,7 @@ function applyMetaList(field, values) {
   next[field] = values;
   current.meta = next;
   renderPanel();
-  api("/api/entry/" + encodeURIComponent(current.id), { method: "PUT", body: { meta: next, body: current.body } })
+  updateEntryMetadata(current, { meta: { [field]: values } })
     .then(function () { loadList(); flash("已更新" + (field === "tags" ? "标签" : "系统")); })
     .catch(function (err) {
       if (state.current && state.current.id === current.id) { state.current.meta = before; renderPanel(); }
@@ -7605,9 +7711,9 @@ function uiSoon(desc) {
 
 function uiSyncCounts() {
   const all = document.getElementById("ui-count-all");
-  if (all) { all.textContent = String((state.entries || []).length); }
+  if (all) { all.textContent = String(state.folderTotal ?? "…"); }
   const fav = document.getElementById("ui-count-fav");
-  if (fav) { fav.textContent = String(pinnedList().length); }
+  if (fav) { fav.textContent = String(state.folderPinned ?? "…"); }
 }
 
 function noteTagLink(tag, className) {

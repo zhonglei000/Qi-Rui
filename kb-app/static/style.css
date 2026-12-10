@@ -4183,3 +4183,11 @@ html[data-bg="night"] :is(#side, #toc.info, #home, .wb, #ai-panel) {
 
 html.is-editing #toc.info { display: none !important; }
 html.is-editing #mid { grid-column-end: -1; }
+
+.list-more { display: block; margin: 12px auto; }
+.revision-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.revision-compare pre { max-height: 45vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .revision-compare { grid-template-columns: minmax(0, 1fr); }
+  .revision-compare pre { max-height: 24vh; }
+}
