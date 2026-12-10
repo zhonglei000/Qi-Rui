@@ -2181,7 +2181,7 @@ function renderRead() {
   paintBody();
 }
 function autoGrowBody() {
-  if (bodyInputEl && (bodyInputEl.value || "").length > 30000) { return; }
+  if (bodyInputEl.editor || bodyInputEl.value.length > 30000) { return; }
   bodyInputEl.style.height = "auto";
   bodyInputEl.style.height = Math.max(bodyInputEl.scrollHeight, 420) + "px";
 }
@@ -2295,6 +2295,9 @@ function setMode(mode) {
   if (auditViewEl) { auditViewEl.hidden = true; }
   titleInputEl.value = current.meta.title || "";
   bodyInputEl.value = current.body || "";
+  ED_UNDO.stack.length = 0;
+  ED_UNDO.redo.length = 0;
+  ED_UNDO.last = 0;
   state.dirty = false;
   /* 进编辑即建草稿：之后再按一次键就同步覆盖，刷新任何时刻都有东西可恢复 */
   writeDraftNow();
@@ -3509,7 +3512,7 @@ function decorateWiki() {
     node.parentNode.replaceChild(frag, node);
   });
 }
-/* 阅读器：优先用 Vditor/Lute 渲染（新的阅读引擎），失败回退 md-v2 */
+/* 阅读器使用现有 Markdown 渲染器 */
 function enhanceReader() {
   wireImages(bodyEl);
   decorateTasks();
@@ -3550,27 +3553,6 @@ let lastUserScroll = 0;
 function paintBody() {
   const current = state.current;
   const mdText = (current && current.body) || "";
-  /* S38：阅读态回到 md-v2 —— Lute 预览没有行号，且会绕过双链/待办钩子。
-     Vditor 只在编辑态可用（当前默认关闭）。 */
-  if (false && window.Vditor && typeof window.Vditor.preview === "function") {
-    bodyEl.innerHTML = "";
-    bodyEl.classList.add("vditor-reset");
-    try {
-      window.Vditor.preview(bodyEl, mdText, {
-        mode: "light",
-        theme: { current: "light" },
-        hljs: { enable: false, lineNumber: false },
-        math: { engine: "" },
-        anchor: 1,
-        cdn: "/static/vendor/vditor",
-        after: function () { enhanceReader(); }
-      });
-      return;
-    } catch (err) {
-      bodyEl.classList.remove("vditor-reset");
-    }
-  }
-  bodyEl.classList.remove("vditor-reset");
   const html = renderMd(mdText);
   const token = ++paintToken;
   if (html.length < HUGE_HTML) {
@@ -5923,7 +5905,7 @@ function edToggleInline(mark) {
   if (s === e) {
     const inside = v.slice(Math.max(0, s - n), s) === mark && v.slice(s, s + n) === mark;
     if (inside) {
-      area.setRangeText(v.slice(0, s - n) + v.slice(s + n), 0, v.length, "end");
+      area.setRangeText("", s - n, s + n, "end");
       area.selectionStart = area.selectionEnd = s - n;
       area.dispatchEvent(new Event("input", { bubbles: true }));
       area.focus();
@@ -6010,10 +5992,6 @@ function edSetMode(mode) {
     b.classList.toggle("on", b.getAttribute("data-mode") === edMode);
   });
   try { localStorage.setItem(ED_MODE_KEY, edMode); } catch (err) { /* 忽略 */ }
-  if (vditor) {
-    vditorSetMode({ edit: "ir", split: "sv", preview: "wysiwyg" }[edMode] || "ir");
-    return;
-  }
   if (edMode !== "edit") { edRenderPreview(); }
   autoGrowBody();
 }
@@ -6094,90 +6072,75 @@ function htmlToMd(html) {
 /* ---------- 编辑工具栏 ---------- */
 const NL = String.fromCharCode(10);
 
-/* textarea 兼容适配器：底层可以是 textarea，也可以是 CodeMirror 6 */
+/* 工具栏和草稿共用同一套 Markdown 原文操作。 */
 function makeBodyInputAdapter(raw) {
   const listeners = [];
-  let cm = null;
-  const api = {
-    __raw: raw,
-    __cm: null,
-    get value() {
-      if (api.__vd) { return api.__vd.getValue(); }
-      return cm ? cm.state.doc.toString() : (raw ? raw.value : "");
+  const input = {
+    editor: null,
+    get view() { return input.editor?.view; },
+    get value() { return input.view ? input.view.state.doc.toString() : raw.value; },
+    set value(text) {
+      if (input.editor) { input.editor.reset(String(text ?? "")); }
+      else { raw.value = text ?? ""; }
     },
-    set value(v) {
-      const s = String(v === null || v === undefined ? "" : v);
-      if (api.__vd) { try { api.__vd.setValue(s, true); } catch (err) { /* 忽略 */ } return; }
-      if (cm) { cm.dispatch({ changes: { from: 0, to: cm.state.doc.length, insert: s } }); }
-      else if (raw) { raw.value = s; }
+    get selectionStart() { return input.view?.state.selection.main.from ?? raw.selectionStart; },
+    set selectionStart(pos) { input.setSelectionRange(pos, Math.max(pos, input.selectionEnd)); },
+    get selectionEnd() { return input.view?.state.selection.main.to ?? raw.selectionEnd; },
+    set selectionEnd(pos) { input.setSelectionRange(Math.min(pos, input.selectionStart), pos); },
+    setSelectionRange(from, to) {
+      if (input.editor) { input.editor.select(from, to); }
+      else { raw.setSelectionRange(from, to); }
     },
-    get selectionStart() { return cm ? cm.state.selection.main.from : (raw ? raw.selectionStart : 0); },
-    set selectionStart(n) {
-      if (cm) { cm.dispatch({ selection: { anchor: n, head: Math.max(n, cm.state.selection.main.to) } }); }
-      else if (raw) { raw.selectionStart = n; }
-    },
-    get selectionEnd() { return cm ? cm.state.selection.main.to : (raw ? raw.selectionEnd : 0); },
-    set selectionEnd(n) {
-      if (cm) { cm.dispatch({ selection: { anchor: cm.state.selection.main.from, head: n } }); }
-      else if (raw) { raw.selectionEnd = n; }
-    },
-    setSelectionRange(a, b) {
-      if (cm) { cm.dispatch({ selection: { anchor: a, head: b } }); }
-      else if (raw) { raw.setSelectionRange(a, b); }
-    },
-    setRangeText(text, start, end, mode) {
-      if (cm) {
-        const pos = (mode === "end" || mode === "start") ? start + text.length : start + text.length;
-        cm.dispatch({ changes: { from: start, to: end, insert: text }, selection: { anchor: pos, head: pos } });
-      } else if (raw) { raw.setRangeText(text, start, end, mode || "preserve"); }
-    },
-    focus() { if (api.__vd) { api.__vd.focus(); } else if (cm) { cm.focus(); } else if (raw) { raw.focus(); } },
-    __attachVditor: function (vd) {
-      cm = null;
-      api.__vd = vd;
-      if (raw) { try { raw.remove(); } catch (err) { raw.hidden = true; } }
-    },
-    dispatchEvent(ev) {
-      if (ev && ev.type === "input") {
-        listeners.filter(function (l) { return l.type === "input"; })
-          .forEach(function (l) { try { l.fn(ev); } catch (err) { /* 忽略 */ } });
-      }
-      return true;
-    },
-    addEventListener(type, fn, opts) {
-      listeners.push({ type: type, fn: fn });
-      if (!cm && raw) { raw.addEventListener(type, fn, opts); }
-    },
-    get scrollTop() { return cm ? cm.scrollDOM.scrollTop : (raw ? raw.scrollTop : 0); },
-    set scrollTop(v) { if (cm) { cm.scrollDOM.scrollTop = v; } else if (raw) { raw.scrollTop = v; } },
-    get scrollHeight() { return cm ? cm.scrollDOM.scrollHeight : (raw ? raw.scrollHeight : 0); },
-    get clientHeight() { return cm ? cm.scrollDOM.clientHeight : (raw ? raw.clientHeight : 0); },
-    style: { height: "" },
-    __attachCM: function (view) {
-      cm = view;
-      api.__cm = view;
-      if (raw) { try { raw.remove(); } catch (err) { raw.hidden = true; } }
-      listeners.forEach(function (l) {
-        if (l.type === "input") { return; }
-        const target = l.type === "scroll" ? view.scrollDOM : view.dom;
-        target.addEventListener(l.type, l.fn, l.opts || false);
+    setRangeText(text, from, to, mode) {
+      if (!input.view) { raw.setRangeText(text, from, to, mode); return; }
+      const insert = text.replace(/\r\n?/g, "\n");
+      input.view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        scrollIntoView: true
       });
-    }
+    },
+    focus() { (input.view || raw).focus(); },
+    get scrollTop() { return (input.view?.scrollDOM || raw).scrollTop; },
+    set scrollTop(top) { (input.view?.scrollDOM || raw).scrollTop = top; },
+    get scrollHeight() { return (input.view?.scrollDOM || raw).scrollHeight; },
+    get clientHeight() { return (input.view?.scrollDOM || raw).clientHeight; },
+    get style() { return raw.style; },
+    dispatchEvent(ev) {
+      // CodeMirror 的文档事务已触发 onChange，避免工具栏重复通知。
+      if (!input.view) { raw.dispatchEvent(ev); }
+    },
+    addEventListener(type, listener, options) {
+      listeners.push({ type, listener, options });
+      raw.addEventListener(type, listener, options);
+    },
+    attach(editor) {
+      const focused = document.activeElement === raw;
+      const { selectionStart, selectionEnd, scrollTop } = raw;
+      input.editor = editor;
+      raw.hidden = true;
+      listeners.forEach(function ({ type, listener, options }) {
+        if (type === "input") { return; }
+        const target = type === "scroll" ? editor.view.scrollDOM : editor.view.dom;
+        target.addEventListener(type, listener, options);
+      });
+      editor.select(selectionStart, selectionEnd);
+      input.scrollTop = scrollTop;
+      if (focused) { input.focus(); }
+    },
+    notifyInput() {
+      raw.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    get usesTextarea() { return !input.editor; }
   };
-  return api;
+  return input;
 }
-
-let vditor = null;
-
-/* S38：Vditor 在长文下会卡顿且自带工具栏与我们的 UI 打架，默认关闭；
-   把 USE_VDITOR 改回 true 即恢复（资产仍在 vendor/，无需重新下载）。 */
-const USE_VDITOR = false;
 
 /* S41 · 撤销/重做：textarea 的 .value 赋值会清空浏览器原生 undo 栈，这里自己维护 */
 const ED_UNDO = { stack: [], redo: [], limit: 80, last: 0 };
 
 function edUndoPush(force) {
-  if (!bodyInputEl) { return; }
+  if (!bodyInputEl.usesTextarea) { return; }
   const now = Date.now();
   if (!force && now - ED_UNDO.last < 400) { return; }
   ED_UNDO.last = now;
@@ -6189,6 +6152,7 @@ function edUndoPush(force) {
 }
 
 function edUndo() {
+  if (bodyInputEl.editor) { bodyInputEl.editor.undo(); bodyInputEl.focus(); return; }
   if (!ED_UNDO.stack.length) { flash("没有可撤销的操作"); return; }
   const cur = bodyInputEl.value;
   const prev = ED_UNDO.stack.pop();
@@ -6199,6 +6163,7 @@ function edUndo() {
 }
 
 function edRedo() {
+  if (bodyInputEl.editor) { bodyInputEl.editor.redo(); bodyInputEl.focus(); return; }
   if (!ED_UNDO.redo.length) { flash("没有可重做的操作"); return; }
   ED_UNDO.stack.push(bodyInputEl.value);
   bodyInputEl.value = ED_UNDO.redo.pop();
@@ -6208,62 +6173,35 @@ function edRedo() {
 
 /* S41 · 记录撤销点：输入前先存一份，Cmd+Z / Cmd+Shift+Z 走这里的栈 */
 document.addEventListener("beforeinput", function (ev) {
-  if (bodyInputEl && ev.target === bodyInputEl) { edUndoPush(false); }
+  if (bodyInputEl.usesTextarea && ev.target === $("body-input")) { edUndoPush(false); }
 }, true);
 document.addEventListener("keydown", function (ev) {
-  if (!bodyInputEl || document.activeElement !== bodyInputEl) { return; }
+  if (!bodyInputEl.usesTextarea || document.activeElement !== $("body-input")) { return; }
   if (!(ev.metaKey || ev.ctrlKey)) { return; }
   var k = String(ev.key || "").toLowerCase();
   if (k === "z" && !ev.shiftKey) { ev.preventDefault(); edUndo(); return; }
   if ((k === "z" && ev.shiftKey) || k === "y") { ev.preventDefault(); edRedo(); }
 }, true);
 
+let editorModule;
 async function mountEditorCM() {
-  if (!USE_VDITOR) { return; }
-  if (bodyInputEl.__vd || !bodyInputEl.__raw) { return; }
+  if (bodyInputEl.editor) { return; }
   const host = $("cm-host");
-  if (!host || !window.Vditor) { return; }
+  if (!host) { return; }
+  let editor;
   try {
+    editorModule ||= import("./vendor/markdown-editor.js");
+    const { createMarkdownEditor } = await editorModule;
+    if (state.mode !== "edit" || bodyInputEl.editor) { return; }
     host.hidden = false;
-    host.classList.add("vd-host");
-    const doc = bodyInputEl.__raw ? bodyInputEl.__raw.value : "";
-    const own = $("ed-toolbar");
-    if (own) { own.hidden = true; }
-    vditor = new window.Vditor(host, {
-      mode: "ir",
-      value: doc,
-      cdn: "/static/vendor/vditor",
-      cache: { enable: false },
-      height: 560,
-      lang: "zh_CN",
-      placeholder: "在这里写…（Markdown，支持表格/代码块/任务列表）",
-      toolbar: ["headings", "bold", "italic", "strike", "|", "list", "ordered-list", "check", "|",
-        "quote", "line", "code", "inline-code", "|", "table", "link", "upload", "|",
-        "undo", "redo", "|", "edit-mode", "both", "preview", "fullscreen", "outline"],
-      toolbarConfig: { pin: true },
-      preview: { hljs: { enable: false, lineNumber: false }, math: { engine: "" }, theme: { current: "light" } },
-      counter: { enable: true, type: "text" },
-      input: function () {
-        state.dirty = true;
-        updateEditHint();
-        scheduleDraft();
-      },
-      after: function () {
-        const hint = $("edit-hint");
-        if (hint) { hint.setAttribute("data-engine", "vditor"); }
-        const ed = $("edit");
-        if (ed) { ed.setAttribute("data-engine", "vditor"); }
-      }
-    });
-    bodyInputEl.__attachVditor(vditor);
+    editor = createMarkdownEditor(host, bodyInputEl.value, bodyInputEl.notifyInput);
+    bodyInputEl.attach(editor);
+    editEl.dataset.engine = "codemirror";
   } catch (err) {
-    console.warn("[editor] Vditor 加载失败，回退 textarea：", err && err.message);
+    editor?.view.destroy();
+    host.hidden = true;
+    console.warn("[editor] CodeMirror 加载失败，使用基础编辑器", err);
   }
-}
-
-function vditorSetMode(mode) {
-  if (!vditor) { return; }
-  try { vditor.setMode(mode); } catch (err) { /* 忽略 */ }
 }
 
 function mdReplaceSelection(text, caret) {
@@ -6576,14 +6514,15 @@ function onQuickPaste(ev) {
 }
 
 function onEditorPaste(ev) {
-  var area = $("body-input");
-  if (!area) { return; }
+  const area = bodyInputEl;
+  const entry = state.current;
   var dt = ev.clipboardData;
   var files = dt && dt.files ? Array.prototype.slice.call(dt.files) : [];
   var img = files.filter(function (f) { return /^image\//.test(f.type || ""); })[0];
   if (img) {
     ev.preventDefault();
     uploadImage(img).then(function (path) {
+      if (state.current !== entry || state.mode !== "edit") { return; }
       if (!path) { throw new Error("上传没有返回 path"); }
       insertAtCaret(area, "![](" + path + ")");
       flash("图片已插入");
@@ -6709,8 +6648,7 @@ function bindEvents() {
   });
   /* 左栏搜索框不再单独过滤：输入即打开同一个搜索浮层 */
   quickEl.addEventListener("paste", function (ev) { onQuickPaste(ev); });
-  var bodyInputArea = $("body-input");
-  if (bodyInputArea) { bodyInputArea.addEventListener("paste", function (ev) { onEditorPaste(ev); }); }
+  bodyInputEl.addEventListener("paste", onEditorPaste, true);
   searchEl.addEventListener("input", function () { openSearch(searchEl.value); });
   searchEl.addEventListener("keydown", function (ev) {
     if (ev.key !== "Enter") { return; }
@@ -6744,7 +6682,9 @@ function bindEvents() {
   btnEdit.addEventListener("click", function () { setMode("edit"); });
   $("doc-edit").addEventListener("click", function () { btnEdit.click(); });
   $("top-settings").addEventListener("click", openSettings);
-  btnCancel.addEventListener("click", function () { setMode("read"); });
+  btnCancel.addEventListener("click", async function () {
+    if (await guardDirty("esc")) { setMode("read"); }
+  });
   btnSave.addEventListener("click", saveEntry);
   titleInputEl.addEventListener("input", function () { state.dirty = true; updateEditHint(); scheduleDraft(); });
   titleInputEl.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); bodyInputEl.focus(); } });
@@ -6780,20 +6720,21 @@ function bindEvents() {
     edImage.addEventListener("change", async function () {
       const file = edImage.files && edImage.files[0];
       if (!file) { return; }
+      const entry = state.current;
       try {
         const path = await uploadImage(file);
+        if (state.current !== entry || state.mode !== "edit") { return; }
         mdReplaceSelection("![](" + path + ")", 0);
         flash("图片已插入");
       } catch (err) {
         flash("图片上传失败：" + (err.message || err), true);
-      }
-      edImage.value = "";
+      } finally { edImage.value = ""; }
     });
   }
   if (bodyInputEl) {
     bodyInputEl.addEventListener("keydown", function (ev) {
-      if (bodyInputEl.__vd) { return; }
-      if (ev.key === "Tab") {
+      if (ev.isComposing || ev.defaultPrevented) { return; }
+      if (ev.key === "Tab" && bodyInputEl.usesTextarea) {
         ev.preventDefault();
         const a = bodyInputEl;
         a.setRangeText("  ", a.selectionStart || 0, a.selectionEnd || 0, "end");
@@ -6806,7 +6747,7 @@ function bindEvents() {
       if (key === "b") { ev.preventDefault(); ev.stopPropagation(); applyMdAction("bold"); }
       else if (key === "i") { ev.preventDefault(); ev.stopPropagation(); applyMdAction("italic"); }
       else if (key === "k") { ev.preventDefault(); ev.stopPropagation(); applyMdAction("link"); }
-    });
+    }, true);
   }
   btnDelete.addEventListener("click", openConfirm);
   if (btnBatchEl) { btnBatchEl.addEventListener("click", startBatch); }
@@ -6916,6 +6857,7 @@ function bindEvents() {
   pasteEl.addEventListener("keydown", function (ev) { if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { ev.preventDefault(); doParse(); } });
 
   document.addEventListener("keydown", function (ev) {
+    if (ev.defaultPrevented || ev.isComposing) { return; }
     if (ev.key === "Escape") {
       if (closeTocSheet()) { return; }
       if (!guardScrimEl.hidden) { resolveGuard("cancel"); return; }
@@ -6938,7 +6880,7 @@ function bindEvents() {
       return;
     }
     const meta = ev.metaKey || ev.ctrlKey;
-    const typing = /^(INPUT|TEXTAREA)$/.test((ev.target && ev.target.tagName) || "");
+    const typing = ev.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target?.tagName || "");
     if (meta && (ev.key === "s" || ev.key === "S")) { ev.preventDefault(); if (state.mode === "edit") { saveEntry(); } return; }
     if (meta && (ev.key === "k" || ev.key === "K")) { ev.preventDefault(); openSearch(); return; }
     if (meta && (ev.key === "j" || ev.key === "J")) { ev.preventDefault(); if (aiPanelOpen()) { closeAsk(); } else { openAsk(); } return; }
