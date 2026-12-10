@@ -1846,15 +1846,6 @@ function metaLine(current) {
   syncEditorFolder(current);
 }
 /* ---------- 首页 ---------- */
-function homeGreeting() {
-  const hour = new Date().getHours();
-  if (hour < 6) { return "夜深了"; }
-  if (hour < 11) { return "早上好"; }
-  if (hour < 14) { return "中午好"; }
-  if (hour < 18) { return "下午好"; }
-  return "晚上好";
-}
-
 function homeStats() {
   const list = state.entries || [];
   const now = Date.now() / 1000;
@@ -1890,7 +1881,7 @@ function homeLoadFailBanner() {
 let homeDataToken = 0;
 function homeSec(title) {
   const sec = el("section", { class: "home-sec" });
-  sec.appendChild(el("p", { class: "home-sec-t", text: title }));
+  sec.appendChild(el("h2", { class: "home-sec-t", text: title }));
   return sec;
 }
 function homeReviewRows() {
@@ -1920,6 +1911,10 @@ function fillHomeReview() {
   });
 }
 function fillHomeTodo() {
+  const count = $("home-todo-count");
+  if (count && todoData) {
+    count.textContent = String(todoData.open ?? (todoData.items || []).filter(function (t) { return !t.done; }).length);
+  }
   const host = $("home-todo");
   if (!host) { return; }
   clear(host);
@@ -1977,23 +1972,30 @@ function renderHome() {
   const fail = homeLoadFailBanner();
   if (fail) { homeEl.appendChild(fail); }
   const stats = homeStats();
-  const head = el("div", { class: "home-head" }, [
-    el("h1", { class: "home-h1", text: homeGreeting() }),
+  const head = el("header", { class: "home-head" }, [
+    el("h1", { class: "home-h1", text: "知识工作台" }),
     el("p", { class: "home-sub", text: (function () {
       const d = new Date();
       return d.getFullYear() + " 年 " + (d.getMonth() + 1) + " 月 " + d.getDate() + " 日 · 今天新增 " + stats.today + " 篇";
     })() })
   ]);
+  const heroActions = el("div", { class: "home-hero-actions" }, [
+    el("button", { class: "home-create", type: "button", text: "＋ 新建笔记",
+      onclick: function () { newBtn.click(); } }),
+    el("button", { class: "home-import", type: "button", text: "导入文件",
+      onclick: function () { openDrawer(); setDrawerTab("files"); } })
+  ]);
+  head.appendChild(heroActions);
   homeEl.appendChild(head);
 
-  const todoOpen = Number((todoData && todoData.open) || 0) || ((todoData && todoData.items) || []).filter(function (t) { return !t.done; }).length;
+
   const metaLine = el("div", { class: "home-meta" });
   [["" + stats.total, "篇笔记", function () { showNotes({ since: 0 }); }],
-   ["" + todoOpen, "未完成待办", function () { todoData = null; goHash("#/todos"); }],
+   ["—", "未完成待办", function () { todoData = null; goHash("#/todos"); }, "home-todo-count"],
    ["" + stats.untagged, "待补标签", function () { auditKind = "untagged"; goHash("#/audit"); }]]
     .forEach(function (row) {
       const cell = el("button", { class: "home-meta-i", type: "button", title: "查看 " + row[1] }, [
-        el("b", { text: row[0] }), el("span", { text: row[1] })
+        el("b", { id: row[3], text: row[0] }), el("span", { text: row[1] })
       ]);
       cell.addEventListener("click", row[2]);
       metaLine.appendChild(cell);
@@ -2001,17 +2003,7 @@ function renderHome() {
   homeEl.appendChild(metaLine);
 
   const ask = el("input", { class: "home-ask", type: "text", id: "home-ask",
-    placeholder: "问一句，或按 " + shortcut("K") + " 搜笔记", autocomplete: "off", spellcheck: "false" });
-  ask.addEventListener("keydown", function (ev) {
-    if (ev.key !== "Enter") { return; }
-    const q = ask.value.trim();
-    if (!q) { return; }
-    ev.preventDefault();
-    ask.value = "";
-    openAsk();
-    if (aiInputEl) { aiInputEl.value = q; }
-    runAsk();
-  });
+    placeholder: "向知识库提问…", "aria-label": "向知识库提问", autocomplete: "off", spellcheck: "false" });
   const lastId = lastEntryId();
   const lastEntry = lastId && (state.entries || []).filter(function (e) { return e.id === lastId; })[0];
   if (lastEntry) {
@@ -2029,21 +2021,31 @@ function renderHome() {
     ]);
     homeEl.appendChild(band);
   }
-  homeEl.appendChild(ask);
+  const askForm = el("form", { class: "home-question" }, [
+    ask, el("button", { class: "home-question-submit", type: "submit", text: "提问" })
+  ]);
+  askForm.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    const q = ask.value.trim();
+    if (!q) { ask.focus(); return; }
+    ask.value = "";
+    openAsk();
+    if (aiInputEl) { aiInputEl.value = q; }
+    runAsk();
+  });
+  homeEl.appendChild(askForm);
 
   const review = homeSec("今日复核");
   review.appendChild(el("div", { id: "home-review" }));
-  homeEl.appendChild(review);
 
   const todo = homeSec("待办");
   todo.appendChild(el("div", { id: "home-todo" }));
-  homeEl.appendChild(todo);
 
-  const recent = el("section", { class: "home-sec" });
+  const recent = el("section", { class: "home-sec home-recent" });
   const recentList = (state.entries || []).slice().sort(function (a, b) { return (b.mtime || 0) - (a.mtime || 0); }).slice(0, 12);
-  recent.appendChild(el("p", { class: "home-sec-t", text: "最近编辑 · " + recentList.length }));
+  recent.appendChild(el("h2", { class: "home-sec-t", text: "最近编辑" }));
   if (!recentList.length) {
-    recent.appendChild(el("p", { class: "home-empty", text: "还没有笔记，点击「新建笔记」开始。。" }));
+    recent.appendChild(el("p", { class: "home-empty", text: "还没有笔记，点击「新建笔记」开始。" }));
   }
   recentList.forEach(function (entry) {
     const row = el("button", { class: "home-item", type: "button",
@@ -2053,28 +2055,16 @@ function renderHome() {
     row.appendChild(el("span", { class: "home-item-m", text: (entry.date || "") + " · " + fmtChars(charCountOf(entry)) }));
     recent.appendChild(row);
   });
-  homeEl.appendChild(recent);
 
   const check = homeSec("体检");
   check.appendChild(el("div", { class: "home-check", id: "home-check" }));
-  homeEl.appendChild(check);
+  const followup = el("div", { class: "home-followup" }, [review, todo, check]);
+  homeEl.appendChild(el("div", { class: "home-dashboard" }, [recent, followup]));
 
   fillHomeReview();
   fillHomeTodo();
   fillHomeCheck();
   loadHomeData();
-
-  const links = el("div", { class: "home-links" });
-  [["导入", function () { openDrawer(); setDrawerTab("wechat"); }],
-   ["链接", function () { openDrawer(); setDrawerTab("batch"); }],
-   ["新建", function () { if (quickEl) { quickEl.focus(); } }],
-   ["问 AI", function () { openAsk(); }]]
-    .forEach(function (row) {
-      const btn = el("button", { class: "home-link", type: "button", text: row[0] });
-      btn.addEventListener("click", row[1]);
-      links.appendChild(btn);
-    });
-  homeEl.appendChild(links);
 }
 
 function showHome() {
@@ -2093,8 +2083,7 @@ function showHome() {
   homeEl.hidden = false;
   const colEl = document.querySelector(".col");
   if (colEl) { colEl.classList.add("wide"); }
-  /* 首页右栏保留「先打开一篇笔记」的空态（横排单行），不再整栏隐藏 */
-  if (tocEl) { tocEl.hidden = false; }
+  if (tocEl) { tocEl.hidden = true; }
   renderTocIdle();
   if (todosViewEl) { todosViewEl.hidden = true; }
   if (auditViewEl) { auditViewEl.hidden = true; }
@@ -5120,6 +5109,9 @@ function initSearchPlaceholder() {
       }
     });
   });
+  const badge = document.querySelector(".cmd-k");
+  if (badge) { badge.textContent = shortcut("K"); }
+  btnSave.textContent = shortcut("S") + " 保存";
   syncSearchPlaceholder();
   window.addEventListener("resize", syncSearchPlaceholder);
 }
@@ -6664,8 +6656,6 @@ function bindEvents() {
   const todoPillEl = $("todo-pill"), healthPillEl = $("health-pill"), aiPillEl = $("ai-pill");
   if (todoPillEl) { todoPillEl.addEventListener("click", function () { todoData = null; goHash("#/todos"); }); }
   if (healthPillEl) { healthPillEl.addEventListener("click", function () { refreshPills(); }); }
-  const bellEl = $("btn-bell");
-  if (bellEl) { bellEl.addEventListener("click", function () { uiSoon("通知中心暂未开放。"); }); }
   if (aiPillEl) { aiPillEl.addEventListener("click", function () { openAsk(); }); }
   if (aiPillEl && aiPillEl.parentNode) {
     let aiSwitchEl = $("ai-switch");
@@ -6752,6 +6742,8 @@ function bindEvents() {
   });
 
   btnEdit.addEventListener("click", function () { setMode("edit"); });
+  $("doc-edit").addEventListener("click", function () { btnEdit.click(); });
+  $("top-settings").addEventListener("click", openSettings);
   btnCancel.addEventListener("click", function () { setMode("read"); });
   btnSave.addEventListener("click", saveEntry);
   titleInputEl.addEventListener("input", function () { state.dirty = true; updateEditHint(); scheduleDraft(); });
@@ -7920,20 +7912,9 @@ function uiBind() {
     if (ev.key === "Tab") { filterTrapFocus(ev); }
   });
 
-  const soonMap = [
-    ["ui-nav-recent", "最近浏览还在做，先按标题搜上一篇。"],
-    ["ui-nav-tags", "标签管理还在做，先在正文里写 #标签。"],
-    ["ui-nav-graph", "知识图谱还在做，先用右栏「相关笔记」看关联。"]
-  ];
-  soonMap.forEach(function (pair) {
-    const b = document.getElementById(pair[0]);
-    if (b) { b.addEventListener("click", function () { uiSoon(pair[1]); }); }
-  });
   const promo = document.getElementById("ui-promo");
   if (promo) { promo.addEventListener("click", function () { if (typeof openAsk === "function") { openAsk(); } }); }
 
-  const share = document.getElementById("ui-share");
-  if (share) { share.addEventListener("click", function () { uiSoon("分享链接还在做，暂时用「导出」把笔记发出去。"); }); }
   const vis = document.getElementById("ui-vis");
   if (vis) { vis.addEventListener("click", function () { uiSoon("可见范围属于团队版，这个实例只有自己可见。"); }); }
 

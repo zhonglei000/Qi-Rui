@@ -32,10 +32,10 @@
 
   <aside class="sidebar" id="ui-sidebar" aria-label="主导航">
     <div class="brand">
-      <div class="brand-mark">K</div>
+      <div class="brand-mark" aria-hidden="true">运</div>
       <div class="brand-text">
         <div class="brand-name">笔记知识库</div>
-        <div class="brand-sub">记录思考 · 沉淀知识</div>
+        <div class="brand-sub">Ops KB</div>
       </div>
     </div>
     <div class="sb-scroll">
@@ -43,13 +43,11 @@
         <button class="nav-item" id="btn-rail-home" type="button" title="首页"><span class="ico">⌂</span><span class="label">首页</span></button>
         <button class="nav-item active" id="btn-rail-all" type="button" title="全部笔记"><span class="ico">☰</span><span class="label">全部笔记</span><span class="count" id="ui-count-all">…</span></button>
         <button class="nav-item" id="btn-rail-fav" type="button" title="我的收藏"><span class="ico">★</span><span class="label">我的收藏</span><span class="count" id="ui-count-fav">0</span></button>
-        <button class="nav-item" id="ui-nav-recent" type="button" title="最近浏览"><span class="ico">◷</span><span class="label">最近浏览</span></button>
-        <button class="nav-item" id="ui-nav-tags" type="button" title="标签管理"><span class="ico">▤</span><span class="label">标签管理</span></button>
-        <button class="nav-item" id="ui-nav-graph" type="button" title="知识图谱"><span class="ico">❖</span><span class="label">知识图谱</span></button>
         <button class="nav-item" id="btn-trash" type="button" title="回收站"><span class="ico">🗑</span><span class="label">回收站</span></button>
         <button class="nav-item" id="btn-rail-todos" type="button" title="待办中心"><span class="ico">☑</span><span class="label">待办中心</span></button>
         <button class="nav-item" id="btn-rail-audit" type="button" title="知识库体检"><span class="ico">✦</span><span class="label">知识库体检</span></button>
         <div class="nav-sep"></div>
+        <div class="kb-head">笔记分类</div>
         <button class="nav-item nav-type" id="ui-nav-type-incident" data-kb-type="incident" type="button" title="故障案例"><span class="ico">⚑</span><span class="label">故障案例</span></button>
         <button class="nav-item nav-type" id="ui-nav-type-problem" data-kb-type="problem" type="button" title="问题库"><span class="ico">◈</span><span class="label">问题库</span></button>
         <button class="nav-item nav-type" id="ui-nav-type-change" data-kb-type="change" type="button" title="变更"><span class="ico">⇄</span><span class="label">变更</span></button>
@@ -58,7 +56,7 @@
         <button class="nav-item nav-type" id="ui-nav-type-guide" data-kb-type="guide" type="button" title="技术文档"><span class="ico">▤</span><span class="label">技术文档</span></button>
               </nav>
       <div class="nav-sep"></div>
-      <div class="kb-head">知识库</div>
+      <div class="kb-head">工作区</div>
       <button class="nav-item nav-comp kb-comp-entry" id="ui-nav-components" type="button" title="组件目录"><svg class="ico comp-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4.5" y="4.5" width="6" height="6" rx="1.4"></rect><rect x="13.5" y="4.5" width="6" height="6" rx="1.4"></rect><rect x="4.5" y="13.5" width="6" height="6" rx="1.4"></rect><rect x="13.5" y="13.5" width="6" height="6" rx="1.4"></rect></svg><span class="label">组件目录</span></button>
       <div class="folders kb-tree" id="folders" aria-label="文件夹"></div>
     </div>
@@ -88,7 +86,7 @@
   <header class="cmdbar">
     <button class="icon tb-menu" id="btn-menu" type="button" title="列表">&#9776;</button>
     <div class="cmd-search-wrap">
-      <input class="search" id="search" type="search" autocomplete="off" spellcheck="false" placeholder="搜索笔记、标签、内容…">
+      <input class="search" id="search" type="search" autocomplete="off" spellcheck="false" placeholder="搜索笔记、标签、内容…" aria-label="搜索笔记、标签、内容">
       <span class="cmd-k">&#8984;K</span>
     </div>
     <div class="cmd-right">
@@ -99,8 +97,7 @@
         <button class="qp" id="btn-import" type="button" title="导入" aria-label="导入"><svg class="qp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v10.5"></path><path d="M7.8 10.8L12 15l4.2-4.2"></path><path d="M5 19h14"></path></svg></button>
       </div>
       <button class="btn-new" id="btn-new" type="button" title="写一条新笔记"><span class="bn-plus">+</span><span class="bn-t">新建</span></button>
-      <button class="qp qp-bell" id="btn-bell" type="button" title="通知"><svg class="qp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.2a5.4 5.4 0 0 1 10.8 0c0 3.1.7 4.4 1.5 5.3H5.1c.8-.9 1.5-2.2 1.5-5.3z"></path><path d="M10.1 18.6a2 2 0 0 0 3.8 0"></path></svg></button>
-      <span class="tb-avatar" title="本地账户 K">K</span>
+      <button class="tb-avatar" id="top-settings" type="button" title="设置" aria-label="打开设置">运</button>
       <span class="flash" id="flash" hidden></span>
       <div class="tb-edit" id="tb-edit" hidden>
         <span class="tb-state">编辑中</span>
@@ -161,9 +158,9 @@
         <div class="crumb-row">
           <div class="crumbs" id="ui-crumbs"></div>
           <div class="doc-actions">
+            <button class="act-btn doc-edit" id="doc-edit" type="button">编辑笔记</button>
             <button class="act-btn" id="btn-pin" type="button" title="收藏">☆</button>
-            <button class="act-btn" id="ui-share" type="button" title="分享">↗</button>
-            <button class="act-btn" id="ui-more" type="button" title="更多">⋯</button>
+            <button class="act-btn" id="ui-more" type="button" title="更多" aria-label="更多操作">⋯</button>
             <button class="act-btn danger" id="btn-delete" type="button" title="删除">🗑</button>
           </div>
         </div>
