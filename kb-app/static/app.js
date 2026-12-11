@@ -147,8 +147,9 @@ let compTags = [];        /* tag-candidates 最近一次结果 */
 let compSelected = [];    /* 面板里勾选的标签 */
 let compConfirmed = false; /* 已看过 dry_run 预览，下一次点「生成」才落盘 */
 let filterDraft = null;   /* 筛选面板里尚未应用的草稿 */
-/* 首屏 folders/entries 的超时：必须 < 10s，超时后给出可点重试而不是永久「载入中」 */
-const FIRST_LOAD_TIMEOUT_MS = 8000;
+/* 首屏 folders/entries 的超时：慢链路（隧道/移动网络）8s 太紧，放宽到 15s，
+   超时后仍给出可点重试而不是永久「载入中」 */
+const FIRST_LOAD_TIMEOUT_MS = 15000;
 
 /* ---------- 网络层：非 2xx 与网络失败都转成可读的 ApiError ---------- */
 
