@@ -180,6 +180,32 @@ class TestCiteBinding(SessionCase):
             self.assertEqual(item["version"], expected, group)
             self.assertEqual(item["mtime"], cite["mtime"], group)
 
+    def test_citation_lookup_and_followup_use_current_source(self):
+        first = self.ask(QUESTION + " password=exampleHistorySecret")
+        previous = first["cites"][0]["version"]
+
+        def lookup():
+            status, result = ask.citation_versions(self.root, {"ids": [ENTRY]})
+            self.assertEqual(status, 200)
+            return result["items"][0]
+
+        self.assertEqual(lookup()["version"], previous)
+        self.add(body="磁盘 inode 现场 新的证据 写入失败")
+        fresh = lookup()
+        self.assertEqual(fresh["state"], "present")
+        self.assertNotEqual(fresh["version"], previous)
+        followup = self.ask(sid=first["session_id"])
+        self.assertEqual(followup["cites"][0]["version"], fresh["version"])
+        sent = json.dumps(self.fake.calls[-1]["messages"], ensure_ascii=False)
+        self.assertIn("新的证据", sent)
+        self.assertNotIn("exampleHistorySecret", sent)
+
+        os.unlink(store.find_path(self.root, ENTRY))
+        self.assertEqual(lookup()["state"], "missing")
+        unanswered = self.ask(sid=first["session_id"])
+        self.assertTrue(unanswered["refused"])
+        self.assertEqual(unanswered["cites"], [])
+
     def test_source_changed_during_answer_invalidates_cite(self):
         def answer_after_update(*args, **kwargs):
             self.add(body="磁盘 inode 正文已替换")

@@ -756,3 +756,7 @@ POST /api/ai/ask  {"q":"…","mode":"qa|diagnose|command|runbook","session_id":"
 - `GET /api/tags` 返回原标签和笔记数。 `PUT /api/tags` 接收 `{from,to}`，重命名或合并精确匹配的标签，返回 `{updated,failed}`。每篇成功修改的笔记各留一份版本快照。
 - `POST /api/ai/ask` 新增可选 `history:[{q,answer}]` 和 `observation`。只取最近 4 轮，现场文本上限 12000 字。前序问题用于补充检索，模型可修正先前判断。全部上下文与引文一起脱敏，引用仅接受本轮实际发送的知识库片段。能读取原文时，`passages` 返回该片段对应的笔记版本。
 
+
+### 核验历史 AI 引用
+
+`POST /api/ai/citation-versions` 接收 `{"ids":["<笔记 ID>"]}`，每批最多 100 个 ID。需要有效登录会话。返回 `items: [{id,state,version}]`，其中 `state` 为 `present`、`missing` 或 `unavailable`。存在时的 `version` 为原始 Markdown 的 SHA-256 前 16 位，与问答引用中的版本字段同口径。核验读取知识库本地文件，无模型外发，历史引用保留当时的版本。

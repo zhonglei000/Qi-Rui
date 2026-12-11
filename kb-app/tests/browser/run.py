@@ -71,7 +71,7 @@ def main():
     try:
         seed(case)
         env = dict(os.environ, QI_TEST_ORIGIN=f"http://127.0.0.1:{case.port}",
-                   QI_TEST_COOKIE=case.login_cookie())
+                   QI_TEST_COOKIE=case.login_cookie(), QI_TEST_ENTRY=case.entry_id)
         with patch.object(server_main.Handler, "do_GET", serve_slow_list):
             subprocess.run(["node", str(HERE / "workspace.cjs")], env=env, check=True, timeout=90)
     finally:

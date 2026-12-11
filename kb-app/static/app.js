@@ -5306,26 +5306,82 @@ function aiAskBody(q, mode) {
 function aiRememberSession(data) {
   if (data && data.session_id) { aiSessionStore(data.session_id); }
 }
-/* 引用 chip：笔记标题 + 版本前 8 位，点开跳到 #/entry/<id> */
+const AI_CITE_STATUS = {
+  current: "匹配原版本", changed: "来源已更新", missing: "来源已删除",
+  unknown: "无法核验版本", checking: "正在核验"
+};
+const aiCiteChecks = [];
+
+async function fetchCitationVersions(ids) {
+  const data = await api("/api/ai/citation-versions", {
+    method: "POST", body: { ids }, timeoutMs: FIRST_LOAD_TIMEOUT_MS
+  });
+  return new Map((data?.items || []).map(item => [item.id, item]));
+}
+function citationStatus(cite, source) {
+  if (source?.state === "missing") { return "missing"; }
+  if (source?.state !== "present" || !source.version || !cite.version) { return "unknown"; }
+  return cite.version === source.version ? "current" : "changed";
+}
+async function refreshCitationLabels() {
+  const checks = aiCiteChecks.splice(0);
+  const ids = [...new Set(checks.map(check => check.cite.id))];
+  try {
+    const versions = new Map();
+    for (let start = 0; start < ids.length; start += 100) {
+      const batch = await fetchCitationVersions(ids.slice(start, start + 100));
+      batch.forEach((item, id) => versions.set(id, item));
+    }
+    checks.forEach(({cite, paint}) => paint(citationStatus(cite, versions.get(cite.id))));
+  } catch (_) {
+    checks.forEach(({paint}) => paint("unknown"));
+  }
+}
+function aiVersionedCite(cite, className) {
+  const title = String(cite.title || cite.id);
+  const version = String(cite.version || "").slice(0, 8);
+  const label = title + (version ? " v" + version : "");
+  const chip = el("button", { class: className, type: "button" });
+  const paint = function (status) {
+    const reason = AI_CITE_STATUS[status];
+    chip.textContent = label + " · " + reason;
+    chip.dataset.citeStatus = status;
+    chip.title = reason + (status === "changed" ? "，点击打开当前笔记" : "");
+  };
+  paint("checking");
+  if (!aiCiteChecks.length) { queueMicrotask(refreshCitationLabels); }
+  aiCiteChecks.push({cite, paint});
+  chip.addEventListener("click", async function () {
+    chip.disabled = true;
+    try {
+      const versions = await fetchCitationVersions([cite.id]);
+      if (!chip.isConnected) { return; }
+      const status = citationStatus(cite, versions.get(cite.id));
+      paint(status);
+      if (status === "missing") { uiToast("来源已删除", title); return; }
+      if (!(await aiOpenCite(cite.id))) { return; }
+      if (status === "changed") { uiToast("已打开当前笔记", "引用版本 v" + version + " 已更新"); }
+      if (status === "unknown") { uiToast("已打开当前笔记", "无法核验历史引用版本"); }
+    } catch (_) {
+      paint("unknown");
+      uiToast("暂时无法核验引用", "请重试");
+    } finally {
+      chip.disabled = false;
+    }
+  });
+  return chip;
+}
 function aiCiteRowEl(cites) {
-  const list = (cites || []).filter(function (c) { return c && typeof c === "object" && c.id; });
+  const list = (cites || []).filter(cite => typeof cite?.id === "string" && cite.id);
   if (!list.length) { return null; }
   const row = el("div", { class: "w1-cite-row" });
   row.appendChild(el("span", { class: "w1-cites-k", text: "引用" }));
-  list.forEach(function (c) {
-    const id = String(c.id);
-    const title = String(c.title || id);
-    const ver = String(c.version || "").slice(0, 8);
-    const chip = el("button", { class: "w1-cite", type: "button", text: title + (ver ? " v" + ver : "") });
-    chip.title = "打开《" + title + "》" + (ver ? " · 版本 " + ver : "");
-    chip.addEventListener("click", function () { aiOpenCite(id); });
-    row.appendChild(chip);
-  });
+  list.forEach(cite => row.appendChild(aiVersionedCite(cite, "w1-cite")));
   return row;
 }
 function aiOpenCite(id) {
   if (wbkIsOpen()) { wbkClose(true); }
-  goEntry(id);
+  return goEntry(id);
 }
 function aiErrText(err) {
   if (!err) { return "调用失败"; }
@@ -5336,6 +5392,7 @@ function aiErrText(err) {
 }
 function aiCiteChip(cite) {
   /* 后端 summarize 的 cites 是字符串数组，ask 的是 {id, seq}，两种都要吃 */
+  if (typeof cite?.id === "string" && cite.id) { return aiVersionedCite(cite, "cite"); }
   const id = typeof cite === "string" ? cite : (cite && cite.id);
   const seq = (cite && typeof cite === "object") ? cite.seq : null;
   const hit = state.entries.filter(function (e) { return e.id === id; })[0];
@@ -5347,7 +5404,7 @@ function aiCiteChip(cite) {
 async function goEntry(id) {
   if (!id) { return; }
   closeAsk();
-  await selectEntry(id);
+  return selectEntry(id);
 }
 function updateAiSwitch() {
   const sw = $("ai-switch");
@@ -5887,7 +5944,7 @@ function aiTurnEl(turn) {
   if (citeRow) { a.appendChild(citeRow); }
   const badCites = Number(d.invalid_cites) || 0;
   if (badCites > 0) {
-    a.appendChild(el("p", { class: "w1-note w1-note-bad", text: "有 " + badCites + " 条引用因源笔记已删除被移除" }));
+    a.appendChild(el("p", { class: "w1-note w1-note-bad", text: "有 " + badCites + " 条引用因来源已变更或不可用被移除" }));
   }
   const missList = Array.isArray(d.missing) ? d.missing.filter(Boolean) : [];
   if (missList.length) {

@@ -169,6 +169,12 @@ def ai_summarize(root, payload):
     return module.summarize_entry(root, payload)
 
 
+def ai_citation_versions(root, payload):
+    from ai import ask
+
+    return ask.citation_versions(root, payload)
+
+
 def ai_ask(root, payload):
     module = _ai_module()
     if isinstance(module, Exception):

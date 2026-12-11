@@ -113,6 +113,38 @@ async function checkWorkspace(browser) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await rows.filter({ hasText: "重启 nginx" }).count(), 1);
 
+    const noteId = process.env.QI_TEST_ENTRY;
+    await page.evaluate(async noteId => {
+      const ids = [noteId, "pager-49", "pager-50"];
+      const response = await fetch("/api/ai/citation-versions", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids})
+      });
+      if (!response.ok) { throw new Error("Cannot look up citations"); }
+      const {items} = await response.json();
+      const cites = items.map((item, index) => ({id: item.id, version: item.version, title: ["原始手册", "更新笔记", "删除笔记"][index]}));
+      if (items.some(item => item.state !== "present")) { throw new Error("Missing fixtures"); }
+      const source = await (await fetch("/api/entry/pager-49")).json();
+      const updated = await fetch("/api/entry/pager-49", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({revision: source.revision, body: "更新后的证据", meta: {status: ""}})
+      });
+      const removed = await fetch("/api/entry/pager-50", {method: "DELETE"});
+      if (!updated.ok || !removed.ok) { throw new Error("Cannot set up changed citations"); }
+      localStorage.setItem("kb.ai.sessions", JSON.stringify({v: 1, active: "fixture", list: [{
+        id: "fixture", title: "旧会话", mode: "qa", at: Date.now(),
+        thread: [{q: "历史问题", d: {answer: "排障结论", cites}}]
+      }]}));
+    }, noteId);
+    await page.locator("#btn-ask").click();
+    await page.locator("#ai-expand").click();
+    const cite = (label, status) => page.locator('#wb-thread [data-cite-status="' + status + '"]').filter({hasText: label});
+    await cite("原始手册", "current").waitFor();
+    await cite("删除笔记", "missing").click();
+    assert.ok(await page.locator("#wb").isVisible());
+    await cite("更新笔记", "changed").click();
+    await page.locator("#wb").waitFor({state: "hidden"});
+    await page.getByText("已打开当前笔记", {exact: true}).waitFor();
+
     await page.evaluate(() => { location.hash = "#/list?type=guide"; });
     await page.locator("#list").getByText(/列表加载失败：请求超时/).waitFor({ timeout: 24000 });
     assert.deepEqual(errors, []);
