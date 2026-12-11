@@ -768,17 +768,15 @@ async function loadFolders() {
     state.foldersOk = true;
     state.folderError = "";
   } catch (err) {
-    /* 404/500/断网都只退化，不让整页崩：树只留「未分类」，列表回到全部笔记 */
+    /* 文件夹树降级，列表仍按地址中的文件夹由服务端筛选。 */
     state.foldersOk = false;
     state.folders = [];
     state.folderTotal = state.folderPinned = null;
     uiSyncCounts();
     state.folderError = (err && err.message) || "请求失败";
-    /* 退化后不保留任何筛选：列表回到全部笔记，避免用户看到一个莫名其妙变短的列表 */
-    state.folderPath = null;
     if (!foldersWarned) {
       foldersWarned = true;
-      console.warn("[folders] GET /api/folders 不可用（" + (err && err.status ? "HTTP " + err.status : "网络") + "：" + state.folderError + "），退化为「未分类 + 全部笔记」");
+      console.warn("[folders] GET /api/folders 不可用（" + (err && err.status ? "HTTP " + err.status : "网络") + "：" + state.folderError + "），仅降级侧栏文件夹树");
     }
   }
   renderFolders();
@@ -799,7 +797,7 @@ async function retryFolders() {
 const LIST_PAGE_SIZE = 50;
 function entriesUrl() {
   let url = "/api/entries?page=" + Math.max(1, Number(state.page) || 1) + "&page_size=" + LIST_PAGE_SIZE;
-  if (state.folderPath !== null && state.foldersOk !== false) {
+  if (state.folderPath !== null) {
     url += "&folder=" + encodeURIComponent(state.folderPath) + "&subtree=1";
   }
   if (uiChip && uiChip !== "all") { url += "&type=" + encodeURIComponent(uiChip); }
@@ -849,19 +847,11 @@ function goPage(n) {
 
 function visibleEntries() {
   const q = state.query.trim().toLowerCase();
-  const filteredByServer = !(state.foldersOk === false) && state.folderPath !== null;
-  const folder = state.folderPath;
   const comp = state.compFilter;
   return state.entries.filter(function (e) {
     if (comp && !(e.systems || []).some(name => String(name).trim().toLowerCase() === comp.toLowerCase())) { return false; }
     const statusFilter = (state.filter && state.filter.status) || [];
     if (statusFilter.length && !statusFilter.includes(String(e.status || "").trim().toLowerCase())) { return false; }
-    if (!filteredByServer && folder !== null) {
-      /* 退化模式：folders 接口不可用时按列表里的 folder 字段本地过滤 */
-      const ef = normFolder(e.folder);
-      if (folder === "") { if (ef) { return false; } }
-      else if (ef !== folder && ef.indexOf(folder + "/") !== 0) { return false; }
-    }
     if (pinnedOnly && !e.pinned) { return false; }
     if (!q) { return true; }
     if (state.serverIds && state.serverIds.q === q && state.serverIds.ids[e.id]) { return true; }
@@ -2224,8 +2214,8 @@ function showRunbookReview(entry) {
     outcome.appendChild(el("option", { value: key, text: REVIEW_LABELS[key] }));
   });
   const reviewer = el("input", { required: true, maxlength: 80, autocomplete: "off" });
-  const environment = el("input", { required: true, maxlength: 120, value: entry.meta.env || "" });
-  const version = el("input", { required: true, maxlength: 120, placeholder: "例如 Kubernetes 1.34" });
+  const environment = el("input", { required: true, maxlength: 120, value: entry.meta.env || entry.meta.verify_env || "" });
+  const version = el("input", { required: true, maxlength: 120, placeholder: "例如 Kubernetes 1.34", value: entry.meta.version || entry.meta.verify_version || "" });
   const evidence = el("textarea", { required: true, maxlength: 2000, rows: 4 });
   const next = el("input", { type: "date", required: true });
   const now = new Date();
@@ -3747,8 +3737,9 @@ const AUDIT_SECTIONS = {
   untagged: "未打标签", deadlinks: "死链", duplicates: "重复标题",
   stale: "90 天未动", expiring: "即将到期", pending_review: "待复核手册"
 };
-function goAudit(kind) {
-  goHash(kind === "untagged" ? "#/audit" : "#/audit?kind=" + encodeURIComponent(kind));
+function goAudit(kind, page = 1) {
+  const hash = kind === "untagged" ? "#/audit" : "#/audit?kind=" + encodeURIComponent(kind);
+  goHash(kind === "pending_review" && page > 1 ? hash + "&page=" + page : hash);
 }
 
 function hideAllPanes() {
@@ -3939,7 +3930,7 @@ async function showAudit() {
   auditViewEl.hidden = false;
   if (tocEl) { tocEl.hidden = true; }
   midEl.scrollTop = 0;
-  renderAudit();
+  await renderAudit();
 }
 
 let notesFilter = { since: 0 };
@@ -3983,8 +3974,15 @@ async function renderAudit() {
   clear(auditViewEl);
   if (!auditData) {
     auditViewEl.appendChild(el("p", { class: "pane-stat", text: "体检中…" }));
-    try { auditData = await api("/api/audit"); }
-    catch (err) {
+    const route = currentRoute();
+    const url = route.auditKind === "pending_review"
+      ? "/api/audit?pending_page=" + route.page : "/api/audit";
+    try {
+      const data = await api(url, { timeoutMs: FIRST_LOAD_TIMEOUT_MS });
+      if (currentRoute().key !== route.key) { return; }
+      auditData = data;
+    } catch (err) {
+      if (currentRoute().key !== route.key) { return; }
       clear(auditViewEl);
       auditViewEl.appendChild(el("p", { class: "pane-stat", text: "体检失败：" + err.message }));
       return;
@@ -4006,6 +4004,18 @@ async function renderAudit() {
   auditViewEl.appendChild(paneHead("知识库体检", "共 " + (stats.total || 0) + " 篇", false));
   auditViewEl.appendChild(grid);
   const list = (auditData && auditData[auditKind]) || [];
+  const pendingPages = auditData?.pending_review_pagination;
+  if (auditKind === "pending_review" && pendingPages?.pages > 1) {
+    const { page, pages } = pendingPages;
+    const nav = el("div", { class: "pager", role: "group", "aria-label": "待复核手册分页" }, [
+      el("button", { class: "pager-btn", type: "button", text: "上一页", disabled: page <= 1,
+        onclick: function () { goAudit("pending_review", page - 1); } }),
+      el("span", { class: "pager-info", text: "第 " + page + "/" + pages + " 页" }),
+      el("button", { class: "pager-btn", type: "button", text: "下一页", disabled: page >= pages,
+        onclick: function () { goAudit("pending_review", page + 1); } })
+    ]);
+    auditViewEl.appendChild(nav);
+  }
   if (!list.length) { auditViewEl.appendChild(el("p", { class: "pane-stat", text: auditEmptyText(auditKind) })); return; }
   list.forEach(function (row) {
     if (auditKind === "untagged") {
@@ -8241,7 +8251,9 @@ function parseRoute(raw) {
   if (head === "audit") {
     route.view = "audit";
     route.auditKind = Object.hasOwn(AUDIT_SECTIONS, params.kind) ? params.kind : "untagged";
-    route.key = "audit|" + route.auditKind;
+    const page = Number(params.page);
+    route.page = route.auditKind === "pending_review" && Number.isSafeInteger(page) && page > 1 ? page : 1;
+    route.key = "audit|" + route.auditKind + "|" + route.page;
     return route;
   }
   if (head === "todos") { route.view = "todos"; route.key = "todos"; return route; }

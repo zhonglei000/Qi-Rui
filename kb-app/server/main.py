@@ -590,7 +590,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/audit":
             if method not in ("GET", "HEAD"):
                 return self._fail(405, "方法不允许", path)
-            return self._json(api.audit_report(root))
+            return self._json(api.audit_report(root, params))
 
         if path == "/api/export/archive":
             if method not in ("GET", "HEAD"):

@@ -261,6 +261,19 @@ class TestAuditPending(Base):
         self.assertEqual(payload["stats"]["pending_review"], len(pending))
         self.assertEqual(payload["stats"]["pending_review"], 1)
 
+    def test_pending_review_over_limit_reports_total_and_has_second_page(self):
+        for i in range(201):
+            self.write("pending-%03d" % i, "runbook", "手册 %03d" % i,
+                       status="verified", systems=["lab"])
+        _, first = api.audit_report(self.root, {"pending_page": "1"})
+        _, second = api.audit_report(self.root, {"pending_page": "2"})
+        self.assertEqual(first["stats"]["pending_review"], 201)
+        self.assertTrue(first["truncated"])
+        self.assertEqual(first["pending_review_pagination"], {"page": 1, "pages": 2})
+        self.assertEqual(len(first["pending_review"]), 200)
+        self.assertEqual([row["id"] for row in second["pending_review"]], ["pending-200"])
+        self.assertEqual(second["pending_review_pagination"], {"page": 2, "pages": 2})
+
 
 class TestChain(Base):
     def test_out_edges_first_then_in_edges_and_broken(self):

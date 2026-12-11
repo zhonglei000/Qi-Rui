@@ -36,8 +36,14 @@ def seed(case):
         store.write_entry(case.vault, entry_id, {
             "id": entry_id, "type": "scratch", "title": "分页笔记 %02d" % i,
             "date": "2026-12-09", "status": "draft", "pinned": True,
-            "systems": ["Kubernetes"],
+            "systems": ["Kubernetes"], "folder": "Target" if i == 0 else "",
         }, "分页测试正文")
+    for i in range(201):
+        entry_id = "pending-%03d" % i
+        store.write_entry(case.vault, entry_id, {
+            "id": entry_id, "type": "runbook", "title": "待复核 %03d" % i,
+            "date": "2026-12-08", "status": "verified", "systems": ["lab"],
+        }, "待复核测试正文")
 
 
 def main():

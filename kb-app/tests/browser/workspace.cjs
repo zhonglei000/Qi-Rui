@@ -31,10 +31,23 @@ async function checkWorkspace(browser) {
     await page.locator("#verify-submit").click();
     await page.locator("#verify-scrim").waitFor({ state: "hidden" });
     await page.goBack();
-    await page.locator("#audit-view").getByText("没有待复核的运行手册").waitFor();
+    const pendingPager = page.getByRole("group", { name: "待复核手册分页" });
+    await pendingPager.getByText("第 1/2 页").waitFor();
+    assert.equal(await page.getByRole("button", { name: /查看手册 重启 nginx/ }).count(), 0);
+    await pendingPager.getByRole("button", { name: "下一页" }).click();
+    await pendingPager.getByText("第 2/2 页").waitFor();
+    await page.getByRole("button", { name: "查看手册 待复核 200" }).waitFor();
+    await page.reload();
+    await pendingPager.getByText("第 2/2 页").waitFor();
 
     const pager = page.locator("#pager");
     const rows = page.locator("#list .item");
+    await page.route("**/api/folders", route =>
+      route.fulfill({ status: 503, json: { error: "模拟文件夹树失败" } }));
+    await page.goto(origin + "/#/list?folder=Target");
+    await pager.getByText("共 1 篇 · 第 1/1 页").waitFor();
+    await rows.filter({ hasText: "分页笔记 00" }).waitFor();
+    await page.unroute("**/api/folders");
     const filters = ["pinned=1", "status=draft", "component=Kubernetes"];
     for (const filter of filters) {
       await page.goto(origin + "/#/list?" + filter);
