@@ -739,9 +739,10 @@ POST /api/ai/ask  {"q":"…","mode":"qa|diagnose|command|runbook","session_id":"
 
 - `session_id` 可省略：省略时服务端新建会话并在响应里回填；传入非法值（非 16 位小写 hex）按新建处理，不会 500，也挡路径穿越。
 - `turn` 是会话**累计**轮次（本地裁剪不会让它回退）；`history_turns` 是本轮实际带入的上文轮数。
-- 上文只带最近 3 轮、答案截断 600 字、总长 ≤2000 字；会话文件保留最近 6 轮（`MAX_TURNS=6`）。
+- 工作台为每个本机会话独立保存服务端 `session_id`。旧版会话保留本机记录，下一次发送首次建立独立的服务端会话。
+- 省略 `history` 时使用服务端存档，附加上文块最多 3 轮，总长 ≤2000 字。显式传入 `history` 时只使用数组中最后 4 轮，`[]` 表示本轮无上文。会话文件保留最近 6 轮。
 - 会话落 `<KB_STATE_DIR>/ai-sessions/<sid>.json`（缺省 `/var/lib/kb`），**不写进 vault**；写入走同目录临时文件 + `os.replace`。
-- 引用 `cites[].version` = 源笔记正文 sha256 前 16 位，`alive` 表示该笔记当前仍存在；源笔记已删除的引用不进 `cites`，`invalid_cites` 计数 +1，并在 `reason` 说明（`"引用的源笔记已删除"`）。
+- 引用 `cites[].version` 为源笔记原始 Markdown 的 SHA-256 前 16 位。只要回答使用的任一引用在生成期间失效或无法匹配到本轮证据，返回 `refused:true`、空答案和空引用，同时返回 `invalid_cites` 及原因。
 - `missing` 是「还缺哪些信息」的规则化提示（最多 3 条），证据不足时非空；`mode=diagnose` 的回答需给出「修正判断」与「依据（本轮证据 id + 原话）」两段。
 - `refused=true` 的分支与既有 `sent_chars` / `redacted` / `/etc/kb/ai.disabled` → 503 的开关语义不变。
 

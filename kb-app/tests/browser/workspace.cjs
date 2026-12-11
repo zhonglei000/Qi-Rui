@@ -130,20 +130,67 @@ async function checkWorkspace(browser) {
       });
       const removed = await fetch("/api/entry/pager-50", {method: "DELETE"});
       if (!updated.ok || !removed.ok) { throw new Error("Cannot set up changed citations"); }
+      localStorage.setItem("kb.ai.session_id", "9999999999999999");
       localStorage.setItem("kb.ai.sessions", JSON.stringify({v: 1, active: "fixture", list: [{
         id: "fixture", title: "旧会话", mode: "qa", at: Date.now(),
-        thread: [{q: "历史问题", d: {answer: "排障结论", cites}}]
+        thread: [{q: "历史问题", d: {answer: "排障结论", cites,
+          passages: cites.map(cite => ({...cite, text: "原文快照"}))}}]
       }]}));
     }, noteId);
     await page.locator("#btn-ask").click();
     await page.locator("#ai-expand").click();
-    const cite = (label, status) => page.locator('#wb-thread [data-cite-status="' + status + '"]').filter({hasText: label});
-    await cite("原始手册", "current").waitFor();
-    await cite("删除笔记", "missing").click();
+    const cite = (label, status) => page.locator('#wb-thread .w1-cite[data-cite-status="' + status + '"]').filter({hasText: label});
+    const source = (label, status) =>
+      page.locator('#wb-ctx [data-cite-status="' + status + '"]').filter({hasText: label});
+    for (const [label, status] of [["原始手册", "current"], ["更新笔记", "changed"], ["删除笔记", "missing"]]) {
+      await cite(label, status).waitFor();
+      await source(label, status).waitFor();
+    }
+    await source("删除笔记", "missing").click();
+    await page.getByText("来源已删除", {exact: true}).waitFor();
     assert.ok(await page.locator("#wb").isVisible());
-    await cite("更新笔记", "changed").click();
+    await source("更新笔记", "changed").click();
     await page.locator("#wb").waitFor({state: "hidden"});
     await page.getByText("已打开当前笔记", {exact: true}).waitFor();
+
+    const requests = [];
+    const sidA = "1111111111111111";
+    const sidB = "2222222222222222";
+    await page.route("**/api/ai/ask", async route => {
+      const body = route.request().postDataJSON();
+      requests.push(body);
+      const sid = body.session_id || (body.q === "追问旧工单" ? sidA : sidB);
+      await route.fulfill({status: 200, json: {
+        answer: "模拟回答 " + requests.length, cites: [], session_id: sid
+      }});
+    });
+    const openWorkbench = async () => {
+      if (!(await page.locator("#ai-expand").isVisible())) { await page.locator("#btn-ask").click(); }
+      await page.locator("#ai-expand").click();
+    };
+    const submit = async (q, count) => {
+      await page.locator("#wb-input").fill(q);
+      await page.locator("#wb-send").click();
+      await page.locator("#wb-thread").getByText("模拟回答 " + count, {exact:true}).waitFor();
+    };
+    await openWorkbench();
+    await submit("追问旧工单", 1);
+    assert.equal(requests[0].session_id, undefined);
+    assert.equal(requests[0].history[0].q, "历史问题");
+    await page.locator("#wb-new").click();
+    await submit("新工单", 2);
+    assert.equal(requests[1].session_id, undefined);
+    assert.deepEqual(requests[1].history, []);
+    await page.reload();
+    await openWorkbench();
+    await submit("继续新工单", 3);
+    assert.equal(requests[2].session_id, sidB);
+    assert.deepEqual(requests[2].history.map(turn => turn.q), ["新工单"]);
+    await page.locator("#wb-hist-list").getByRole("button", {name: /旧会话/}).click();
+    await submit("回到旧工单", 4);
+    assert.equal(requests[3].session_id, sidA);
+    assert.deepEqual(requests[3].history.map(turn => turn.q), ["历史问题", "追问旧工单"]);
+    await page.locator("#wb-back").click();
 
     await page.evaluate(() => { location.hash = "#/list?type=guide"; });
     await page.locator("#list").getByText(/列表加载失败：请求超时/).waitFor({ timeout: 24000 });
