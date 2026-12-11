@@ -637,8 +637,8 @@ GET /api/audit
          stats:{total,untagged,deadlinks,duplicates,stale,expiring,pending_review}, truncated?}
 ```
 
-- `pending_review`：`{id,title,folder,verify_at,reason}`，`reason` 取自上面的 `review_reason`（非空才入列），上限 `AUDIT_LIMIT=200`；
-- `stats` 由六键扩为七键，第七键 `pending_review = len(payload["pending_review"])`（截断后长度，与 §4.17 其余键同口径）；原六键键名与语义不变。
+- `pending_review`：`{id,title,folder,verify_at,reason}`，`reason` 取自上面的 `review_reason`（非空才入列），每页最多 `AUDIT_LIMIT=200` 条。查询参数 `pending_page` 选择待复核页，并返回 `pending_review_pagination: {page,pages}`。统计 `stats.pending_review` 计入所有待复核手册；
+- `truncated` 标识至少一类的总数超过单页上限。
 
 ## 4.20 故障—问题—变更关联链（v19 · BE-1）
 

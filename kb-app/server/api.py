@@ -999,6 +999,12 @@ def update_entry(root, entry_id, payload, internal=False):
                  "revision": _store.entry_revision(saved_meta, saved_body)}
 
 
+def _verification_snapshot(body, env, version, evidence):
+    return {"verify_at": time.strftime("%Y-%m-%d %H:%M"),
+            "verify_body_hash": _store.body_hash(body), "verify_env": env,
+            "verify_version": version, "verify_evidence": evidence}
+
+
 REVIEW_OUTCOMES = {"verified": "verified", "changes": "draft", "deprecated": "deprecated"}
 
 
@@ -1027,6 +1033,8 @@ def review_runbook(root, entry_id, payload):
         value = raw.strip() if isinstance(raw, str) else ""
         if not value or len(value) > limit:
             return err(400, "请填写复核字段，长度不得超过 %d 字" % limit, "", field)
+        if field in ("environment", "version") and len(value.splitlines()) != 1:
+            return err(400, "验证环境和适用版本须为单行文本", "", field)
         review[field] = value
 
     expires = ""
@@ -1044,6 +1052,10 @@ def review_runbook(root, entry_id, payload):
     encoded = json.dumps(review, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     log.append(base64.b64encode(encoded).decode("ascii"))
     patch = {"review_log": log, "expires": expires, "status": REVIEW_OUTCOMES[outcome]}
+    if outcome == "verified":
+        evidence_lines = [line.strip() for line in review["evidence"].splitlines() if line.strip()]
+        patch.update(_verification_snapshot(entry["body"], review["environment"],
+                                            review["version"], evidence_lines))
     status, result = update_entry(root, entry_id,
                                   {"revision": entry["revision"], "meta": patch},
                                   internal=True)
@@ -1137,11 +1149,7 @@ def verify_entry(root, entry_id, payload):
                    % (VERIFY_EVIDENCE_MAX, VERIFY_EVIDENCE_CHARS), "evidence")
 
     meta["status"] = "verified"
-    meta["verify_at"] = time.strftime("%Y-%m-%d %H:%M")
-    meta["verify_body_hash"] = _store.body_hash(body)
-    meta["verify_env"] = env.strip()
-    meta["verify_version"] = version
-    meta["verify_evidence"] = evidence
+    meta.update(_verification_snapshot(body, env.strip(), version, evidence))
     # 先快照旧字节再写盘（不经过 write_entry，避免同一份历史被快照两次）。
     _store.snapshot_history(root, entry_id, path)
     _store.atomic_write(path, _store.render_document(meta, body))
@@ -1238,8 +1246,10 @@ def todos(root):
     return 200, _store.extract_todos(root)
 
 
-def audit_report(root):
-    return 200, _store.audit(root)
+def audit_report(root, params=None):
+    raw = (params or {}).get("pending_page")
+    page = None if raw is None else _int_arg(raw, 1, 1, 10**9)
+    return 200, _store.audit(root, pending_page=page)
 
 
 # ------------------------------------------------------ 导出 / 链接 / 模板

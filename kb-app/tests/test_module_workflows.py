@@ -24,8 +24,14 @@ class ModuleWorkflows(unittest.TestCase):
         return entry["id"]
 
     def test_review_records_evidence_reschedules_and_preserves_body(self):
-        entry_id = self.note("Kubernetes", expires="2020-01-01")
+        entry_id = self.note("Kubernetes", expires="2020-01-01", env="lab", version="1.33")
+        _, current = api.get_entry(self.root, entry_id)
+        self.assertEqual(api.verify_entry(self.root, entry_id, {
+            "revision": current["revision"], "env": "lab", "version": "1.33",
+        })[0], 200)
+        self.assertEqual(api.update_entry(self.root, entry_id, {"body": "修订正文\r\n"})[0], 200)
         _, before = api.get_entry(self.root, entry_id)
+        self.assertTrue(before["review"]["pending"])
         self.assertEqual(api.audit_report(self.root)[1]["stats"]["expiring"], 1)
         due = (datetime.date.today() + datetime.timedelta(days=90)).isoformat()
         payload = {"revision": before["revision"], "reviewer": "运维 #1", "outcome": "verified",
@@ -37,9 +43,12 @@ class ModuleWorkflows(unittest.TestCase):
         self.assertEqual(entry["meta"]["expires"], due)
         self.assertEqual(entry["reviews"][0]["evidence"], payload["evidence"])
         self.assertEqual(entry["body"], before["body"])
+        self.assertFalse(entry["review"]["pending"])
+        audit = api.audit_report(self.root)[1]
+        self.assertEqual(audit["stats"]["pending_review"], 0)
         self.assertEqual(api.audit_report(self.root)[1]["stats"]["expiring"], 0)
         self.assertEqual(api.review_runbook(self.root, entry_id, payload)[0], 409)
-        self.assertEqual(len(api.entry_history(self.root, entry_id)[1]["items"]), 1)
+        self.assertEqual(len(api.entry_history(self.root, entry_id)[1]["items"]), 3)
 
     def test_tag_merge_deduplicates_and_remains_recoverable(self):
         first = self.note("First", tags=["k8s", "Kubernetes", "runbook"])

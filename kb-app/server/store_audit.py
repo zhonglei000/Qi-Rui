@@ -34,8 +34,8 @@ def _expires_days(value, today_date):
     return (due - today_date).days
 
 
-def audit(root, limit=AUDIT_LIMIT):
-    """知识库体检：五类（各上限 200），原有四类结构与顺序不变。"""
+def audit(root, limit=AUDIT_LIMIT, pending_page=None):
+    """知识库体检，待复核项可按页取回。"""
     entries = []
     now = time.time()
     today_date = datetime.date.today()
@@ -108,22 +108,27 @@ def audit(root, limit=AUDIT_LIMIT):
                        "folder": entry["folder"], "verify_at": entry["verify_at"],
                        "reason": entry["reason"]}
                       for entry in entries if entry["reason"]]
-    pending_review = pending_review[:limit]
+    pending_review.sort(key=lambda item: item["id"])
     # 审计 C2：stats 补 expiring，体检页「即将到期」才能与首页「今日复核」对齐。
     stats = {"total": len(entries), "untagged": len(untagged),
              "deadlinks": len(deadlinks), "duplicates": len(duplicates),
              "stale": len(stale), "expiring": len(expiring),
              "pending_review": len(pending_review)}
     truncated = any(value > limit for key, value in stats.items() if key != "total")
+    last_page = max(1, (len(pending_review) + limit - 1) // limit)
+    page = min(max(1, pending_page or 1), last_page)
+    offset = (page - 1) * limit
     payload = {
         "untagged": untagged[:limit],
         "deadlinks": deadlinks[:limit],
         "duplicates": duplicates[:limit],
         "stale": stale[:limit],
         "expiring": expiring[:limit],
-        "pending_review": pending_review,
+        "pending_review": pending_review[offset:offset + limit],
         "stats": stats,
     }
+    if pending_page is not None:
+        payload["pending_review_pagination"] = {"page": page, "pages": last_page}
     if truncated:
         payload["truncated"] = True
     return payload
