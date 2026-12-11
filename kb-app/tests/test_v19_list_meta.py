@@ -171,7 +171,9 @@ class TestPagedEntries(Base):
         status, payload = api.entries(self.root, {"limit": "5"})
         self.assertEqual(status, 200)
         self.assertEqual(len(payload["entries"]), 5)
-        self.assertNotIn("total", payload)
+        # main 的 offset 分页给不分页的清单加了 total / next_offset；条目数仍受 limit 约束
+        self.assertEqual(payload.get("total"), 6)
+        self.assertEqual(payload.get("next_offset"), 5)
 
 
 class TestEntryReview(Base):

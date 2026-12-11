@@ -243,7 +243,7 @@ def folders(root, params=None):
     """
     params = params or {}
     limit = _int_arg(params.get("limit"), FOLDER_LIMIT, 1, FOLDER_LIMIT)
-    items = _store.list_entries(root, limit)
+    items = _store.list_entries(root, None)
     counts = {}
     unfiled = 0
     for item in items:
@@ -254,12 +254,13 @@ def folders(root, params=None):
         counts[path] = counts.get(path, 0) + 1
     # 「新建文件夹」登记过但还没有笔记的路径也要出现，count 为 0；同名由
     # setdefault 去重，不会和笔记派生的计数相加。
-    for path in _folder_registry.load(limit):
+    for path in _folder_registry.load(limit if "limit" in params else None):
         counts.setdefault(path, 0)
     return 200, {
         "folders": [{"path": path, "count": counts[path]} for path in sorted(counts)],
         "unfiled": unfiled,
         "total": len(items),
+        "pinned": sum(1 for item in items if item["pinned"]),
     }
 
 
@@ -279,6 +280,7 @@ def create_folder(root, payload):
     return 200, {"ok": True, "path": path, "created": created}
 
 
+@_store.serialize_entry_write
 def delete_folder(root, params):
     """DELETE /api/folder?path=...：注销一个空文件夹。
 
@@ -299,7 +301,7 @@ def delete_folder(root, params):
     if children:
         return err(400, "文件夹里还有子文件夹", "先删除：" + "、".join(sorted(children)[:3]))
     count = 0
-    for item in _store.list_entries(root, FOLDER_LIMIT):
+    for item in _store.list_entries(root, None):
         folder = item.get("folder") or ""
         if folder == path or folder.startswith(path + "/"):
             count += 1
@@ -312,6 +314,7 @@ def delete_folder(root, params):
     return 200, {"ok": True, "path": path, "removed": removed}
 
 
+@_store.serialize_entry_write
 def rename_folder(root, payload):
     """PUT /api/folder：重命名文件夹，登记表与前缀相同的子夹、笔记一起改。
 
@@ -400,12 +403,18 @@ def entries(root, params):
         return 200, _store.list_entries_page(root, page, page_size, type_, tag, q,
                                              folder, subtree, system=system,
                                              risk=risk, env=env)
-    return 200, {"entries": _store.list_entries(root, limit, type_, tag, q,
-                                               folder, subtree, system=system,
-                                               risk=risk, env=env)}
+    offset = _int_arg(params.get("offset"), 0, 0, 2 ** 31 - 1)
+    items = _store.list_entries(
+        root, None, type_, tag, q, folder, subtree, system=system,
+        risk=risk, env=env, statuses=_multi_arg(params.get("status")),
+        pinned=_store.truthy(params.get("pinned")), component=params.get("component"),
+    )
+    next_offset = offset + limit if offset + limit < len(items) else None
+    return 200, {"entries": items[offset:offset + limit], "total": len(items),
+                 "next_offset": next_offset}
 
 
-COMPONENT_SCAN_LIMIT = 500  # 与 backlinks 一致的全库扫描上限（§4.12）
+COMPONENT_SCAN_LIMIT = 500  # 标签生成候选的扫描预算
 
 
 def components(root):
@@ -418,14 +427,12 @@ def components(root):
     doc_ids = {}
     scanned = 0
     degraded = False
-    for index, path in enumerate(_store.iter_md_files(root)):
-        if index >= COMPONENT_SCAN_LIMIT:
-            degraded = True
-            break
+    for path in _store.iter_md_files(root):
         scanned += 1
         try:
             meta, _body = _store.read_entry(path)
         except (_store.StoreError, UnicodeDecodeError, OSError):
+            degraded = True
             continue
         entry_id = str(meta.get("id") or os.path.basename(path)[:-3])
         type_ = str(meta.get("type") or "")
@@ -435,18 +442,21 @@ def components(root):
             aliases = [str(meta.get("component") or "").strip(),
                        str(meta.get("title") or "").strip()] + names
             for alias in aliases:
-                if alias and alias not in doc_ids:
-                    doc_ids[alias] = entry_id
+                if alias.strip():
+                    doc_ids.setdefault(alias.strip().lower(), entry_id)
+        seen = set()
         for name in names:
             name = name.strip()
-            if not name:
+            key = name.lower()
+            if not key or key in seen:
                 continue
-            bucket = buckets.setdefault(name, {"count": 0, "types": {}, "updated": ""})
+            seen.add(key)
+            bucket = buckets.setdefault(key, {"name": name, "count": 0, "types": {}, "updated": ""})
             bucket["count"] += 1
             bucket["types"][type_] = bucket["types"].get(type_, 0) + 1
             if updated > bucket["updated"]:
                 bucket["updated"] = updated
-    items = [{"name": name, "count": bucket["count"],
+    items = [{"name": bucket["name"], "count": bucket["count"],
               "types": bucket["types"], "docId": doc_ids.get(name),
               "updated": bucket["updated"]}
              for name, bucket in buckets.items()]
@@ -566,8 +576,8 @@ AGGREGATE_GROUP_ORDER = ("incident", "runbook", "command", "guide",
 def entry_aggregate(root, entry_id):
     """GET /api/entry/<id>/aggregate：组件页按 type 聚合 systems 命中（§5.6）。
 
-    只对 type=system 生效；组件名取 component，缺失回落 title；全库扫描上限
-    与 components() 一致，超限置 degraded=true。计数口径与 components() /
+    只对 type=system 生效；组件名取 component，缺失回落 title；扫描范围
+    与 components() 一致，无法读取的条目标记 degraded。计数口径与 components() /
     entries?system= 完全一致：组件笔记自身的 systems 命中同样计入。
     """
     path = _store.find_path(root, entry_id)
@@ -585,13 +595,11 @@ def entry_aggregate(root, entry_id):
     groups = {}
     total = 0
     degraded = False
-    for index, file_path in enumerate(_store.iter_md_files(root)):
-        if index >= COMPONENT_SCAN_LIMIT:
-            degraded = True
-            break
+    for file_path in _store.iter_md_files(root):
         try:
             item_meta, _item_body = _store.read_entry(file_path)
         except (_store.StoreError, UnicodeDecodeError, OSError):
+            degraded = True
             continue
         item_id = str(item_meta.get("id") or os.path.basename(file_path)[:-3])
         names = [str(name).strip().lower()
@@ -673,6 +681,7 @@ def _requested_tags(value):
     return tags
 
 
+@_store.serialize_entry_write
 def from_tags(root, payload):
     """POST /api/components/from-tags：把选定标签并进命中笔记的 systems。
 
@@ -738,12 +747,16 @@ def get_entry(root, entry_id):
     except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
         return err(422, "条目解析失败", str(exc))
     reason = _store.verify_reason(meta, body)
+    task_lines = _store._todo_lines(body) if "[" in body else []
+    tasks = [{"line": line, "done": done, "text": text} for line, done, text in task_lines]
     return 200, {
         "id": entry_id,
         # 顶层 mtime（秒）：前端打开编辑时记下真实基线，PUT 的 base_mtime 用它做冲突检测
         "mtime": int(os.path.getmtime(path)),
         "meta": meta,
         "body": body,
+        "revision": _store.entry_revision(meta, body),
+        "tasks": tasks,
         # 契约 §4.21：阅读页「当前版本待复核」横幅只需这一个字段，判据复用列表投影
         "review": {
             "pending": bool(reason),
@@ -789,6 +802,7 @@ def _folder_from(payload, extra=None):
     return _store.normalize_folder(raw)
 
 
+@_store.serialize_entry_write
 def create_entry(root, payload):
     if not isinstance(payload, dict):
         return err(400, "请求体必须是 JSON 对象", "", None)
@@ -821,11 +835,14 @@ def create_entry(root, payload):
     _set_folder(meta, folder)
     ordered = {"id": entry_id}
     ordered.update({k: v for k, v in meta.items() if k != "id"})
-    _store.write_entry(root, entry_id, ordered, body)
+    created_path = _store.write_entry(root, entry_id, ordered, body)
     _index_after_save(root, entry_id)
-    return 201, {"id": entry_id, "folder": folder}
+    created_meta, created_body = _store.read_entry(created_path)
+    return 201, {"id": entry_id, "folder": folder,
+                 "revision": _store.entry_revision(created_meta, created_body)}
 
 
+@_store.serialize_entry_write
 def update_entry(root, entry_id, payload):
     path = _store.find_path(root, entry_id)
     if not path:
@@ -849,6 +866,10 @@ def update_entry(root, entry_id, payload):
         meta, body = _store.read_entry(path)
     except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
         return err(422, "条目解析失败", str(exc))
+
+    revision = _store.entry_revision(meta, body)
+    if "revision" in payload and payload["revision"] != revision:
+        return err(409, "笔记已更新，请比较最新版本后再保存", "", "revision")
 
     patch = payload.get("meta") or {}
     if not isinstance(patch, dict):
@@ -912,7 +933,37 @@ def update_entry(root, entry_id, payload):
     else:
         _store.write_entry(root, entry_id, meta, body, path=path)
     _index_after_save(root, entry_id)
-    return 200, {"ok": True, "id": entry_id, "folder": _store.read_folder(meta)}
+    saved_meta, saved_body = _store.read_entry(path)
+    return 200, {"ok": True, "id": entry_id, "folder": _store.read_folder(saved_meta),
+                 "revision": _store.entry_revision(saved_meta, saved_body)}
+
+
+@_store.serialize_entry_write
+def set_task_done(root, entry_id, payload):
+    if (not isinstance(payload, dict) or type(payload.get("line")) is not int
+            or type(payload.get("done")) is not bool or not isinstance(payload.get("revision"), str)):
+        return err(400, "缺少有效的待办行号、状态或笔记版本", "")
+    status, entry = get_entry(root, entry_id)
+    if status != 200:
+        return status, entry
+    if payload["revision"] != entry["revision"]:
+        return err(409, "笔记已更新，刷新待办后再试", "", "revision")
+    line = payload["line"]
+    task = next((item for item in entry["tasks"] if item["line"] == line), None)
+    if task is None:
+        return err(409, "待办已不存在，刷新后再试", "", "line")
+    if task["done"] != payload["done"]:
+        lines = entry["body"].split("\n")
+        source = lines[line - 1]
+        marker = _store.TODO_RE.match(source).start(1)
+        lines[line - 1] = source[:marker] + ("x" if payload["done"] else " ") + source[marker + 1:]
+        status, result = update_entry(root, entry_id, {
+            "revision": entry["revision"], "body": "\n".join(lines),
+        })
+        if status != 200:
+            return status, result
+        return get_entry(root, entry_id)
+    return 200, entry
 
 
 # ------------------------------------------------ Runbook 验证闭环（§4.19）
@@ -1195,6 +1246,7 @@ def entry_history_version(root, entry_id, ts):
     return 200, {"ok": True, "ts": ts, "meta": meta, "body": body}
 
 
+@_store.serialize_entry_write
 def entry_revert(root, entry_id, payload):
     if not isinstance(payload, dict):
         return err(400, "请求体必须是 JSON 对象", "")
@@ -1225,6 +1277,7 @@ def trash_list(root):
     return 200, {"items": _trash.list_trash(root)}
 
 
+@_store.serialize_entry_write
 def trash_restore(root, payload):
     if not isinstance(payload, dict):
         return err(400, "请求体必须是 JSON 对象", "")
@@ -1270,6 +1323,7 @@ def trash_purge(root, payload):
     return 200, {"ok": True, "removed": 1, "failed": [], "path": removed_path}
 
 
+@_store.serialize_entry_write
 def delete_entry(root, entry_id):
     """契约 §4.1：软删除进 _trash/<YYYY-MM-DD>/，不做硬删。"""
     path = _store.find_path(root, entry_id)
@@ -1591,6 +1645,7 @@ def batch_status(root, job_id):
     return 200, job
 
 
+@_store.serialize_entry_write
 def reformat_entry(root, entry_id, payload):
     """契约 §4.8：对已有条目重新推断结构（只加结构标记，不改写文字）。"""
     path = _store.find_path(root, entry_id)

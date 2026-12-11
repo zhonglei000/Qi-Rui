@@ -191,18 +191,25 @@ def _matches(item, type_, tag, system_name, risk_values, env_values,
 
 
 def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
-                 subtree=False, system=None, risk=None, env=None):
-    """列表投影；system / risk / env 过滤见设计文档 §5.2 / §5.7。
+                 subtree=False, system=None, risk=None, env=None, statuses=(),
+                 pinned=False, component=None):
+    """列表投影；system / risk / env / component 过滤见设计文档 §5.2 / §5.7。
 
-    system 大小写不敏感匹配 systems 任一项；risk / env 支持逗号分隔多值（ANY）。
+    system 与 component 都按 systems 的大小写不敏感子集匹配（AND）；
+    risk / env 支持逗号分隔多值（ANY）。
     """
     system_name = str(system or "").strip().lower()
     risk_values = _multi_values(risk) if risk is not None else []
     env_values = _multi_values(env) if env is not None else []
     needle = q.lower() if q else None
+    component_name = str(component or "").strip().lower()
+    required_systems = {name for name in (system_name, component_name) if name}
     items = []
     for path in store.iter_md_files(root):
-        mtime = os.path.getmtime(path)
+        try:
+            mtime = os.path.getmtime(path)
+        except FileNotFoundError:
+            continue
         try:
             meta, body = store.read_entry(path)
         except (store.StoreError, UnicodeDecodeError, OSError) as exc:
@@ -212,8 +219,16 @@ def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
         if not _matches(item, type_, tag, system_name, risk_values, env_values,
                         folder, subtree, needle):
             continue
+        if component_name:
+            names = {name.strip().lower() for name in item["systems"]}
+            if not required_systems.issubset(names):
+                continue
+        if statuses and item["status"].strip().lower() not in statuses:
+            continue
+        if pinned and not item["pinned"]:
+            continue
         items.append(item)
-    items.sort(key=lambda e: (e.get("date") or "", e.get("mtime") or 0), reverse=True)
+    items.sort(key=lambda e: (e.get("date") or "", e.get("mtime") or 0, e["id"]), reverse=True)
     if limit is not None and limit >= 0:
         items = items[:limit]
     return items

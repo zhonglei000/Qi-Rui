@@ -50,6 +50,13 @@ python3 -m server.main --port 8481 --workers 2
 cd kb-app && python3 -m unittest discover -s tests
 ```
 
+## Markdown 编辑器
+
+CodeMirror 6 以静态资源随应用发布，运行 Python 服务时无需 Node.js 或 CDN。
+修改编辑器扩展后，在 `kb-app/editor` 执行 `npm ci` 和 `npm run build`，
+一并提交生成的 `kb-app/static/vendor/markdown-editor.js` 和许可证清单。
+正文始终以 Markdown 原文保存，预览复用知识库的阅读渲染器。
+
 ## 部署
 
 见 `kb-app/deploy/`：`kb.service`（systemd，含 ProtectSystem / MemoryMax 等加固项）、`kb-nginx.conf`（TLS、登录限速、CSP 等安全头）、`install.sh`。

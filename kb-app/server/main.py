@@ -517,6 +517,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/entry/") and "/" in path[len("/api/entry/"):]:
             rest = path[len("/api/entry/"):]
+            if rest.endswith("/task"):
+                if method != "PATCH":
+                    return self._fail(405, "方法不允许", path)
+                return self._json(api.set_task_done(root, rest[:-len("/task")], self._json_body()))
             if rest.endswith("/aggregate"):
                 if method not in ("GET", "HEAD"):
                     return self._fail(405, "方法不允许", path)
@@ -617,7 +621,10 @@ class Handler(BaseHTTPRequestHandler):
             if method in ("GET", "HEAD"):
                 return self._json(api.get_entry(root, entry_id))
             if method == "PUT":
-                return self._json(api.update_entry(root, entry_id, self._json_body()))
+                payload = self._json_body()
+                if isinstance(payload, dict) and payload.get("body") is not None and "revision" not in payload:
+                    return self._fail(428, "保存正文需要笔记版本，请刷新或重新读取笔记", "", "revision")
+                return self._json(api.update_entry(root, entry_id, payload))
             if method == "DELETE":
                 return self._json(api.delete_entry(root, entry_id))
             return self._fail(405, "方法不允许", path)

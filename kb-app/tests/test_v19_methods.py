@@ -130,7 +130,8 @@ class TestPostEntriesAlias(MethodsCase):
             "type": "runbook", "title": "别名创建", "body": "正文", "folder": "ops"}, cookie)
         self.assertEqual(status, 201, raw)
         payload = json.loads(raw.decode("utf-8"))
-        self.assertEqual(sorted(payload.keys()), ["folder", "id"])
+        # main 的创建响应额外带 revision（保存冲突检测用），id / folder 契约不变
+        self.assertLessEqual({"id", "folder"}, set(payload))
         self.assertTrue(payload["id"])
         self.assertEqual(payload["folder"], "ops")
         path = store.find_path(self.vault, payload["id"])
@@ -150,7 +151,10 @@ class TestPostEntriesAlias(MethodsCase):
             "type": "runbook", "title": "列表", "body": "x"}, cookie)[0], 201)
         status, raw = self.request("GET", "/api/entries", cookie=cookie)
         self.assertEqual(status, 200, raw)
-        self.assertEqual(list(json.loads(raw.decode("utf-8")).keys()), ["entries"])
+        payload = json.loads(raw.decode("utf-8"))
+        self.assertIn("entries", payload)
+        # main 的 offset 分页在同一条响应里附 total / next_offset
+        self.assertLessEqual(set(payload), {"entries", "total", "next_offset"})
 
 
 class TestKeepAliveNotPoisoned(MethodsCase):
@@ -178,7 +182,8 @@ class TestKeepAliveNotPoisoned(MethodsCase):
         ])
         self.assertEqual(statuses, [200, 201, 200], [raw[:200] for raw in raws])
         payload = json.loads(raws[0].decode("utf-8"))
-        self.assertEqual(sorted(payload.keys()), ["folder", "id"])
+        # main 的创建响应额外带 revision（保存冲突检测用），id / folder 契约不变
+        self.assertLessEqual({"id", "folder"}, set(payload))
 
     def test_login_then_404_then_health_200_on_same_connection(self):
         statuses, raws = self.same_connection([

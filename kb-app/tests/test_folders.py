@@ -132,7 +132,7 @@ class TestFoldersAggregate(FolderCase):
         self.assertEqual(payload["total"], 4)
 
     def test_empty_vault_shape(self):
-        self.assertEqual(self.counts(), {"folders": [], "unfiled": 0, "total": 0})
+        self.assertEqual(self.counts(), {"folders": [], "unfiled": 0, "total": 0, "pinned": 0})
 
     def test_400_plus_entries_respect_limit(self):
         for n in range(3):
@@ -360,7 +360,7 @@ class TestCreateFolder(FolderCase):
                          {"ok": True, "path": "学习/K8s", "created": True})
         self.assertEqual(self.counts(),
                          {"folders": [{"path": "学习/K8s", "count": 0}],
-                          "unfiled": 0, "total": 0})
+                          "unfiled": 0, "total": 0, "pinned": 0})
 
     def test_duplicate_create_is_idempotent(self):
         self.assertTrue(self.post("学习/K8s")[1]["created"])
@@ -394,7 +394,7 @@ class TestCreateFolder(FolderCase):
     def test_missing_registry_file_degrades(self):
         self.assertFalse(os.path.exists(self.state_file))
         self.assertEqual(self.counts(),
-                         {"folders": [], "unfiled": 0, "total": 0})
+                         {"folders": [], "unfiled": 0, "total": 0, "pinned": 0})
 
     def test_corrupt_registry_file_degrades_and_recovers(self):
         os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
@@ -430,7 +430,7 @@ class TestDeleteFolder(FolderCase):
                          (200, {"ok": True, "path": "学习/K8s", "removed": True}))
         self.assertEqual(folder_registry.load(), [])
         self.assertEqual(self.counts(),
-                         {"folders": [], "unfiled": 0, "total": 0})
+                         {"folders": [], "unfiled": 0, "total": 0, "pinned": 0})
 
     def test_delete_unregistered_is_noop(self):
         status, payload = self.delete("从来没有过")
@@ -624,7 +624,7 @@ class TestFolderRoute(unittest.TestCase):
 
     def test_get_folders_is_still_200(self):
         self.assertEqual(self.call("GET", "/api/folders"),
-                         (200, {"folders": [], "unfiled": 0, "total": 0}))
+                         (200, {"folders": [], "unfiled": 0, "total": 0, "pinned": 0}))
 
 
 if __name__ == "__main__":

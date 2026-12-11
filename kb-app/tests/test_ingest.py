@@ -160,10 +160,10 @@ class TestCors(IngestCase):
 class TestBookmarkletInfo(IngestCase):
     def test_via_proxy_returns_base_url_and_token(self):
         status, body = ingest.bookmarklet_info({
-            "Host": "47.108.171.0:8443", "X-Forwarded-Proto": "https",
+            "Host": "203.0.113.10:8443", "X-Forwarded-Proto": "https",
         })
         self.assertEqual(status, 200)
-        self.assertEqual(body["base_url"], "https://47.108.171.0:8443")
+        self.assertEqual(body["base_url"], "https://203.0.113.10:8443")
         self.assertEqual(body["token"], TOKEN)
 
     def test_self_authenticated_by_token(self):

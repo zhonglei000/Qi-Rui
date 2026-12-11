@@ -212,9 +212,9 @@ class TestTypeset(unittest.TestCase):
         self.assertIn("- 第二项", out)
 
     def test_bare_url_becomes_list_item(self):
-        out = h2md.typeset("点击阅读原文：\n\nhttps://edu.aliyun.com/roadmap/cloudnative")
-        self.assertIn("- [cloudnative](https://edu.aliyun.com/roadmap/cloudnative)", out)
-        self.assertNotIn("\nhttps://edu.aliyun.com", out)
+        out = h2md.typeset("点击阅读原文：\n\nhttps://edu.kb-host.com/roadmap/cloudnative")
+        self.assertIn("- [cloudnative](https://edu.kb-host.com/roadmap/cloudnative)", out)
+        self.assertNotIn("\nhttps://edu.kb-host.com", out)
 
     def test_consecutive_urls_merge_into_one_list(self):
         out = h2md.typeset(
@@ -224,9 +224,9 @@ class TestTypeset(unittest.TestCase):
                               "- [z](https://c.example.com/z)")
 
     def test_url_after_list_item_becomes_subitem(self):
-        out = h2md.typeset("- 课时 1\n\nhttps://developer.aliyun.com/article/717581")
+        out = h2md.typeset("- 课时 1\n\nhttps://developer.kb-host.com/article/717581")
         self.assertIn("- 课时 1", out)
-        self.assertIn("  - [developer.aliyun.com](https://developer.aliyun.com/article/717581)", out)
+        self.assertIn("  - [developer.kb-host.com](https://developer.kb-host.com/article/717581)", out)
 
     def test_list_not_broken_by_blank_lines(self):
         out = h2md.typeset("- 课时 1\n\n- 课时 2\n\n1. 第一步\n\n2. 第二步")

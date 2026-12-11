@@ -4,7 +4,7 @@
 
 ## 0. 运行环境（已核实，不要假设）
 - 开发机（当前）：Rocky 9.4，node 24 可用（仅用于语法检查），python3.9。
-- 部署目标：阿里云跳板机 `jumpbox`（47.108.171.0），Rocky 9.7，2 vCPU，**1608MB 内存**，无 node，python 3.9 + sqlite 3.34（FTS5 可用），nginx 已占 80/81/443/8080/28080/29999，8443 空闲。
+- 部署目标：阿里云跳板机 `jumpbox`（203.0.113.10），Rocky 9.7，2 vCPU，**1608MB 内存**，无 node，python 3.9 + sqlite 3.34（FTS5 可用），nginx 已占 80/81/443/8080/28080/29999，8443 空闲。
 - **硬约束：Python 3.9 标准库，零第三方依赖，零构建，零 npm。**
 
 ## 1. 目录布局（开发机 `/root/date/kb-app/`）
@@ -94,6 +94,12 @@ related: []
 | GET | `/api/entry/<id>` | – | `{id,mtime:int,meta:{...全部 front-matter...},body:string,review:{pending,reason,verified_at,verify_env,verify_version}}`，不存在→404；顶层 mtime 为服务端文件 mtime（秒），供冲突检测的 base_mtime 使用 |
 | POST | `/api/entry` | `{type,title,body,meta?}` | `{id}`；缺必填→400 `{error:"...",field:"title"}` |
 | PUT | `/api/entry/<id>` | `{meta?,body?,base_mtime?}` | `{ok:true,id}`；`base_mtime` 失配→409 `{error,detail,server_mtime,field}`（§4.21） |
+
+| GET | `/api/entries?limit=50&offset=0&type=&tag=&q=&status=&pinned=` | – | `{entries:[...],total,next_offset}`，全部筛选先于分页，按日期、修改时间和 ID 倒序。最后一页的 `next_offset` 为 `null`。 |
+| GET | `/api/entry/<id>` | – | `{id,meta,body,revision,tasks:[{line,text,done}]}`，不存在→404 |
+| POST | `/api/entry` | `{type,title,body,meta?}` | `{id,folder,revision}`；缺必填→400 `{error:"...",field:"title"}` |
+| PUT | `/api/entry/<id>` | `{meta?,body?,revision?}` | `{ok:true,id,folder,revision}`。写正文必须附上读取时的 `revision`，缺少→428，不匹配→409。 |
+| PATCH | `/api/entry/<id>/task` | `{line,done,revision}` | 返回完整条目。按笔记版本和 1 起始行号校验，版本已变或目标不是有效待办→409。 |
 | POST | `/api/parse` | `{text:string}` | `{session:{...},review:{...}}`（**不落库**） |
 | POST | `/api/import` | `{session:object, title?:string, impact?:string, systems?:[]}` | `{id}`（落为 incident，type=incident, status=closed） |
 | POST | `/api/upload` | 原始二进制（图片） | `{path:"99-attachments/2026/11/<sha>.png"}`（初稿可选实现） |
@@ -248,7 +254,7 @@ POST /api/wechat/ingest          # 供浏览器书签跨域调用，豁免 basic
   → 422 {"error":..., "detail":..., "hint":...}   （与 preview 同一套失败分类）
 
 GET /api/wechat/bookmarklet-info   # 普通接口，受 basic auth 保护；只给登录用户看书签代码用
-  → 200 {"base_url":"https://47.108.171.0:8443", "token":"..."}
+  → 200 {"base_url":"https://203.0.113.10:8443", "token":"..."}
 ```
 
 安全约束：

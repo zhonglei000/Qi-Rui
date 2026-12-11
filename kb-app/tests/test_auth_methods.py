@@ -138,6 +138,14 @@ class TestPublicPathsStillOpen(AuthMethodsCase):
 
 
 class TestWithCookieStillWorks(AuthMethodsCase):
+    def test_body_requires_revision_and_task_patch_requires_authentication(self):
+        path = "/api/entry/" + self.entry_id
+        before = md5(self.entry_path)
+        self.assertEqual(self.request("PATCH", path + "/task", {})["status"], 401)
+        cookie = self.login_cookie()
+        self.assertEqual(self.request("PUT", path, {"body": "replacement"}, cookie=cookie)["status"], 428)
+        self.assertEqual(md5(self.entry_path), before)
+
     def test_put_with_cookie_persists(self):
         cookie = self.login_cookie()
         response = self.request("PUT", "/api/entry/" + self.entry_id,

@@ -103,14 +103,14 @@ class TestComponentsEdges(ComponentsCase):
         self.assertEqual(payload["scanned"], 0)
         self.assertFalse(payload["degraded"])
 
-    def test_degraded_when_scan_limit_hit(self):
+    def test_directory_is_complete_beyond_tag_candidate_scan_limit(self):
         for i in range(3):
             self.note("command", "笔记 %d" % i, ["etcd"])
         with mock.patch.object(api, "COMPONENT_SCAN_LIMIT", 2):
             payload = self.components()
-        self.assertTrue(payload["degraded"])
-        self.assertEqual(payload["scanned"], 2)
-        self.assertEqual(payload["items"][0]["count"], 2)
+        self.assertFalse(payload["degraded"])
+        self.assertEqual(payload["scanned"], 3)
+        self.assertEqual(payload["items"][0]["count"], 3)
 
 
 if __name__ == "__main__":

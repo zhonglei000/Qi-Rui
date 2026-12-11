@@ -7,20 +7,24 @@ from . import store  # 循环 import：store 的属性只在调用时读取
 
 # ------------------------------------------------------ 待办 / 体检（§4.13）
 
-TODO_RE = re.compile(r"^\s*[-*]\s+\[([ xX])\]\s*(.*)$")
-CODE_FENCE_RE = re.compile(r"^\s*(?:" + chr(96) * 3 + r"|~~~)")
+TODO_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s*(.*)$")
+CODE_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 TODO_LIMIT = 200
 
 
 def _todo_lines(body):
     """逐行提取待办，跳过代码围栏内部。返回 [(line_no, done, text)]。"""
     items = []
-    in_fence = False
+    fence = ""
     for number, line in enumerate((body or "").split("\n"), 1):
-        if CODE_FENCE_RE.match(line):
-            in_fence = not in_fence
+        marker = CODE_FENCE_RE.match(line)
+        if fence:
+            if (marker and marker.group(1)[0] == fence[0]
+                    and len(marker.group(1)) >= len(fence) and not marker.group(2).strip()):
+                fence = ""
             continue
-        if in_fence:
+        if marker:
+            fence = marker.group(1)
             continue
         match = TODO_RE.match(line)
         if not match:
@@ -40,12 +44,14 @@ def extract_todos(root, limit=TODO_LIMIT):
         if "[ ]" not in body and "[x]" not in body.lower():
             continue
         entry_id = os.path.basename(path)[:-3]
+        revision = store.entry_revision(meta, body)
         for number, done, text in _todo_lines(body):
             items.append({
                 "id": entry_id,
                 "title": str(meta.get("title") or entry_id),
                 "text": text,
                 "line": number,
+                "revision": revision,
                 "done": done,
                 "date": str(meta.get("date") or ""),
                 "type": str(meta.get("type") or ""),

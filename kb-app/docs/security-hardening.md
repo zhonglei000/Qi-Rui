@@ -7,7 +7,7 @@
 | # | 位置 | 问题 | 影响 |
 |---|------|------|------|
 | 1 | `ss -lntp` | 8443 监听 0.0.0.0，nginx 前面无任何 WAF/网关；`iptables -S` 为 `-P INPUT ACCEPT`、fail2ban inactive | 登录接口对全网开放，只靠阿里云安全组 |
-| 2 | `openssl s_client -connect 47.108.171.0:8443` | 自签证书（CN=47.108.171.0，Mall Lab CA），TLS 1.2/1.3 | 浏览器提示不安全，用户会习惯性点继续 → 公共 Wi-Fi 下可被中间人接管会话 |
+| 2 | `openssl s_client -connect 203.0.113.10:8443` | 自签证书（CN=203.0.113.10，Mall Lab CA），TLS 1.2/1.3 | 浏览器提示不安全，用户会习惯性点继续 → 公共 Wi-Fi 下可被中间人接管会话 |
 | 3 | `server/main.py:209` | `given != want` 明文比对，无任何限速/锁定 | 密码可被在线爆破；响应时间差可侧信道推断 |
 | 4 | `server/main.py:220` | `Set-Cookie` 缺 `Secure` | 任何一次明文 HTTP 请求都会带上会话 cookie |
 | 5 | 无 TOTP | 单因子（一个密码） | 密码一旦泄露（截图/输入法/肩窥/复用）即全库失守 |
@@ -74,7 +74,7 @@
 
 5. Cloudflare Zero Trust → Access → Applications 新建 Self-hosted 应用（域名 kb.example.com），策略 Allow 指定邮箱 + One-time PIN；这样未通过 CF 身份验证的请求根本到不了跳板机。
 
-6. **验收通过后**才收公网口：把 kb.conf 的 `listen 8443 ssl;` 改成 `listen 127.0.0.1:8443 ssl;`，`nginx -t && systemctl reload nginx`，再从外网 `curl -k https://47.108.171.0:8443` 应当超时/拒绝。回滚：改回 0.0.0.0 后 reload。
+6. **验收通过后**才收公网口：把 kb.conf 的 `listen 8443 ssl;` 改成 `listen 127.0.0.1:8443 ssl;`，`nginx -t && systemctl reload nginx`，再从外网 `curl -k https://203.0.113.10:8443` 应当超时/拒绝。回滚：改回 0.0.0.0 后 reload。
 
 7. 收口之后建议关闭阿里云安全组里的 8443 入方向，仅保留 22（或同样收进 Tunnel）。
 
@@ -115,7 +115,7 @@ curl -sk -b /tmp/ck -X POST https://127.0.0.1:8443/api/totp/disable \
 登录框的「验证码」留空即单密码登录；启用后必须填 6 位码或 `XXXX-XXXX` 恢复码。
 
 ### 域名与证书现状（2026-11-11）
-- `www.master.hk.cn` 已解析到 47.108.171.0，阿里云 SSL 证书已签发：DigiCert DV，SAN 含 `www.master.hk.cn` / `master.hk.cn`，有效期 2026-11-11 → **2027-02-08**，已装到 443 vhost（`/etc/nginx/ssl/master-new/`，fullchain 与 key 模数一致）。
+- `kb.example.com` 已解析到 203.0.113.10，阿里云 SSL 证书已签发：DigiCert DV，SAN 含 `kb.example.com` / `master.hk.cn`，有效期 2026-11-11 → **2027-02-08**，已装到 443 vhost（`/etc/nginx/ssl/master-new/`，fullchain 与 key 模数一致）。
 - **但公网仍不可达**：阿里云按未备案域名拦截 —— 80 端口 10/10 返回 403 `Non-compliance ICP Filing`（`Server: Beaver`），443/8443 带该 SNI 直接 RST。证书本身没问题，是准入问题。
 - 因此 8443（IP + 自签，CN 与 IP 匹配）仍是唯一公网入口；443 的 vhost 目前只在本机/内网可用，等备案或改用 Cloudflare 隧道后即可对外。
 - 证书 2027-02-08 到期：确认阿里云证书服务是否自动续签，否则到期前 30 天重签并覆盖 `master-new/{fullchain,key}.pem` 后 reload。
@@ -124,8 +124,8 @@ curl -sk -b /tmp/ck -X POST https://127.0.0.1:8443/api/totp/disable \
 
 - 变更：`/etc/nginx/conf.d/kb.conf:3` `listen 8443 ssl;` → `listen 127.0.0.1:8443 ssl;`（备份 `kb.conf.bak-close8443`）。
 - **坑**：改完 `nginx -s reload` 不生效，error.log 报 `bind() to 127.0.0.1:8443 failed (98: Address already in use)` —— 旧监听是 `0.0.0.0:8443`，新监听要绑同一端口，nginx 先绑新再关旧，必然冲突。必须 `systemctl restart nginx`（约 1 秒中断），不是 reload。
-- 验收：`ss -lntp | grep 8443` → `127.0.0.1:8443`；公网 `curl https://47.108.171.0:8443` → `Connection refused`；`https://www.master.hk.cn` → 200；`http://` → 301。
-- 现在唯一公网入口是 443（DigiCert 正式证书 + HSTS + CSP）。8443 仅本机可用，需要时 `ssh -L 8443:127.0.0.1:8443 aliyun` 走隧道访问。
+- 验收：`ss -lntp | grep 8443` → `127.0.0.1:8443`；公网 `curl https://203.0.113.10:8443` → `Connection refused`；`https://kb.example.com` → 200；`http://` → 301。
+- 现在唯一公网入口是 443（DigiCert 正式证书 + HSTS + CSP）。8443 仅本机可用，需要时 `ssh -L 8443:127.0.0.1:8443 kb-host` 走隧道访问。
 - 回滚：把该行改回 `listen 8443 ssl;` 再 `systemctl restart nginx`。
 
 ### 同时修掉的回归：书签「一键入库」被会话鉴权挡住

@@ -6,13 +6,16 @@
 
 import errno
 import hashlib
+import json
 import os
 import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
+from functools import wraps
 DEFAULT_VAULT = "/srv/kb-vault"
 ATTACH_DIR = "99-attachments"
 TRASH_DIR = "_trash"
@@ -418,6 +421,24 @@ def read_folder(meta):
         return str(raw).strip()
 
 
+_ENTRY_WRITES = threading.RLock()
+
+
+def serialize_entry_write(operation):
+    """Serialize read/check/write operations within the single service process."""
+    @wraps(operation)
+    def run(*args, **kwargs):
+        with _ENTRY_WRITES:
+            return operation(*args, **kwargs)
+    return run
+
+
+def entry_revision(meta, body):
+    snapshot = json.dumps([meta, body], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
+
+
+@serialize_entry_write
 def write_entry(root, entry_id, meta, body, path=None):
     """path 显式传入时原地覆盖（PUT 不得因 type/date 变化把文件搬走）。
 

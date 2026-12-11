@@ -8,7 +8,7 @@
 ## 0. 通用验收环境与工具
 
 - 本地实例：`cd /root/date/kb-app && KB_VAULT=<vault> KB_STATE_DIR=<state> KB_INDEX_PATH=<state>/index.db TMPDIR=/root/date/tmpsqlite nohup python3 -u /tmp/kbdev/run.py`（端口自选，密码沿用实例的 app.password）。
-- 生产验收必须 `ssh aliyun` 在服务器上 curl，登录用 `Host: www.master.hk.cn` + https；直接打 127.0.0.1:443 会落到别的服务。
+- 生产验收必须 `ssh kb-host` 在服务器上 curl，登录用 `Host: kb.example.com` + https；直接打 127.0.0.1:443 会落到别的服务。
 - 单元测试基线：**607 用例全绿**（v18 收尾值）。v19 交付后要求 failures=0 且用例数 ≥ 650。
 - 每条验收都要贴：命令原文 + 返回 JSON 片段 + 关键数字（毫秒/字节/hash 前 16 位），或 playwright 抓到的 DOM 数值（尺寸、文本、计数）。
 
@@ -172,7 +172,7 @@
 | G3 生产部署 | 通过 | 备份 `/root/kb-app.bak-20261210-2245-v19.tar.gz`（1,480,167 B）；rsync static/ server/ ai/ + CONTRACT.md；11 文件双侧 md5 全等 |
 | G4 线上冒烟 | 通过 | /api/entries?page=1&page_size=5 → total 17 / body_reads 5 / has_more true；/api/entry/<id> 顶层 `['body','id','meta','mtime','review']`；/api/audit 七键 + stats 七键（total 17 / untagged 0 / deadlinks 0 / duplicates 0 / stale 0 / expiring 0 / pending_review 0）；/api/trash 9 条含 8 字段；POST /api/entries → 400（别名生效，不再是 405）；匿名 /api/audit → 401；/static/app.js → 200 |
 | G5 回归红线 | 通过 | 1440 四栏 256/360/600/224；1000 侧栏 64 + `#toc display:none`；390 `scrollWidth===clientWidth===390`、#pager 299/299；三档 pageerror 空；`node --check static/app.js` OK |
-| G6 回滚点 | 已记录 | `ssh aliyun 'tar xzf /root/kb-app.bak-20261210-2245-v19.tar.gz -C /opt/kb && systemctl restart kb.service'` |
+| G6 回滚点 | 已记录 | `ssh kb-host 'tar xzf /root/kb-app.bak-20261210-2245-v19.tar.gz -C /opt/kb && systemctl restart kb.service'` |
 
 ### 逐条功能验收数据
 
