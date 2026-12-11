@@ -731,6 +731,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._fail(405, "方法不允许", path)
             return self._json(api.ai_incident_draft(root, self._json_body()))
 
+        if path == "/api/ai/citation-versions":
+            if method != "POST":
+                return self._fail(405, "方法不允许", path)
+            return self._json(api.ai_citation_versions(root, self._json_body()))
+
         if path == "/api/ai/ask":
             if method != "POST":
                 return self._fail(405, "方法不允许", path)

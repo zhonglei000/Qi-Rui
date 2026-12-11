@@ -27,7 +27,7 @@ def seed(case):
     })
     assert status == 200, result
     status, result = api.update_entry(case.vault, case.entry_id, {
-        "meta": {"env": "prod", "version": "2.0"},
+        "meta": {"env": "生产 / 华东集群", "version": "Kubernetes 1.33 / containerd 2.0 / Ubuntu 24.04 / build 2026-12"},
     })
     assert status == 200, result
 
@@ -71,7 +71,7 @@ def main():
     try:
         seed(case)
         env = dict(os.environ, QI_TEST_ORIGIN=f"http://127.0.0.1:{case.port}",
-                   QI_TEST_COOKIE=case.login_cookie())
+                   QI_TEST_COOKIE=case.login_cookie(), QI_TEST_ENTRY=case.entry_id)
         with patch.object(server_main.Handler, "do_GET", serve_slow_list):
             subprocess.run(["node", str(HERE / "workspace.cjs")], env=env, check=True, timeout=90)
     finally:

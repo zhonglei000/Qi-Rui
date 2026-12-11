@@ -195,6 +195,34 @@ def _fingerprint(path):
     return digest.hexdigest()[:VERSION_HEX], mtime, True
 
 
+def citation_versions(root, payload):
+    """返回已保存引用对应的磁盘版本，无需调用模型。"""
+    from server import store
+
+    ids = payload.get("ids") if isinstance(payload, dict) else None
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(
+            not isinstance(entry_id, str) or not store.ID_RE.fullmatch(entry_id) for entry_id in ids):
+        return 400, {"error": "ids 必须包含 1 至 100 个有效笔记编号"}
+    wanted = set(ids)
+    paths = {}
+    for entry_id, path in store.iter_ids(root):
+        if entry_id in wanted:
+            paths.setdefault(entry_id, path)
+            if len(paths) == len(wanted):
+                break
+
+    items = []
+    for entry_id in dict.fromkeys(ids):
+        path = paths.get(entry_id)
+        state = "missing"
+        version = ""
+        if path:
+            version, _mtime, alive = _fingerprint(path)
+            state = "present" if alive else "unavailable"
+        items.append({"id": entry_id, "state": state, "version": version})
+    return 200, {"items": items}
+
+
 def _binding(root, entry_id, title=""):
     """把条目绑定到「此刻的源笔记版本」：alive=False 表示已删除或不可读。"""
     from server import store

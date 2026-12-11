@@ -25,11 +25,25 @@ async function checkWorkspace(browser) {
     await page.locator("#audit-view").getByText("适用环境变化", { exact: true }).waitFor();
     await page.getByRole("button", { name: /查看手册 重启 nginx/ }).click();
     await page.getByRole("button", { name: "去复核", exact: true }).click();
-    assert.equal(await page.locator("#verify-env").inputValue(), "prod");
-    assert.equal(await page.locator("#verify-version").inputValue(), "2.0");
-    await page.locator("#verify-evidence").fill("浏览器回归 验证成功");
+    const version = "Kubernetes 1.33 / containerd 2.0 / Ubuntu 24.04 / build 2026-12";
+    assert.equal(await page.locator("#verify-env").inputValue(), "生产 / 华东集群");
+    assert.equal(await page.locator("#verify-version").inputValue(), version);
+    await page.locator("#verify-env").fill("lab");
+    await page.locator("#verify-evidence").fill("实验验证");
     await page.locator("#verify-submit").click();
     await page.locator("#verify-scrim").waitFor({ state: "hidden" });
+    await page.getByText("已登记，仍待复核", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "去复核", exact: true }).click();
+    assert.equal(await page.locator("#verify-env").inputValue(), "生产 / 华东集群");
+    await page.locator("#verify-evidence").fill("生产验证");
+    await page.locator("#verify-submit").click();
+    await page.locator("#verify-scrim").waitFor({ state: "hidden" });
+    await page.getByText("复核已通过", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "复核运行手册", exact: true }).click();
+    await page.locator(".review-history summary").click();
+    await page.locator(".review-history").getByText(/生产验证/).waitFor();
+    await page.locator(".review-history").getByText(/实验验证/).waitFor();
+    await page.getByRole("button", { name: "关闭", exact: true }).last().click();
     await page.goBack();
     const pendingPager = page.getByRole("group", { name: "待复核手册分页" });
     await pendingPager.getByText("第 1/2 页").waitFor();
@@ -98,6 +112,38 @@ async function checkWorkspace(browser) {
     // Let the old response complete its body and render handlers before checking.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await rows.filter({ hasText: "重启 nginx" }).count(), 1);
+
+    const noteId = process.env.QI_TEST_ENTRY;
+    await page.evaluate(async noteId => {
+      const ids = [noteId, "pager-49", "pager-50"];
+      const response = await fetch("/api/ai/citation-versions", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ids})
+      });
+      if (!response.ok) { throw new Error("Cannot look up citations"); }
+      const {items} = await response.json();
+      const cites = items.map((item, index) => ({id: item.id, version: item.version, title: ["原始手册", "更新笔记", "删除笔记"][index]}));
+      if (items.some(item => item.state !== "present")) { throw new Error("Missing fixtures"); }
+      const source = await (await fetch("/api/entry/pager-49")).json();
+      const updated = await fetch("/api/entry/pager-49", {
+        method: "PUT", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({revision: source.revision, body: "更新后的证据", meta: {status: ""}})
+      });
+      const removed = await fetch("/api/entry/pager-50", {method: "DELETE"});
+      if (!updated.ok || !removed.ok) { throw new Error("Cannot set up changed citations"); }
+      localStorage.setItem("kb.ai.sessions", JSON.stringify({v: 1, active: "fixture", list: [{
+        id: "fixture", title: "旧会话", mode: "qa", at: Date.now(),
+        thread: [{q: "历史问题", d: {answer: "排障结论", cites}}]
+      }]}));
+    }, noteId);
+    await page.locator("#btn-ask").click();
+    await page.locator("#ai-expand").click();
+    const cite = (label, status) => page.locator('#wb-thread [data-cite-status="' + status + '"]').filter({hasText: label});
+    await cite("原始手册", "current").waitFor();
+    await cite("删除笔记", "missing").click();
+    assert.ok(await page.locator("#wb").isVisible());
+    await cite("更新笔记", "changed").click();
+    await page.locator("#wb").waitFor({state: "hidden"});
+    await page.getByText("已打开当前笔记", {exact: true}).waitFor();
 
     await page.evaluate(() => { location.hash = "#/list?type=guide"; });
     await page.locator("#list").getByText(/列表加载失败：请求超时/).waitFor({ timeout: 24000 });

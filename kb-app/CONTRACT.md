@@ -579,7 +579,7 @@ GET /api/wechat/bookmarklet-info
 | `verify_at` | 字符串 `"%Y-%m-%d %H:%M"`（本地时间） | 最近一次验证通过的时刻 |
 | `verify_body_hash` | 16 位 hex | 验证时正文原始字节的 `sha256` 前 16 位 |
 | `verify_env` | 字符串 | 验证时的适用环境 |
-| `verify_version` | 字符串（≤40 字） | 验证时的适用版本 |
+| `verify_version` | 字符串（≤120 字） | 验证时的适用版本 |
 | `verify_evidence` | 列表，每项一行字符串 | 验证证据，形如 `"2026-12-10 21:00 手动执行 systemctl restart etcd 成功"` |
 
 `verify_evidence` **不进** `LIST_FIELDS`（避免 create/PUT 给每条目注入空的 `verify_evidence: []` 噪声），读取一律用 `as_list`。
@@ -588,11 +588,8 @@ GET /api/wechat/bookmarklet-info
 
 ```
 POST /api/entry/<id>/verify  {"revision":"<GET 返回的版本>","env":"prod","version":"1.4","evidence":["…"]}
-  → 200 {"entry": <summarize 结果>}          // status 置为 verified 并写全部 verify_* 字段
-  → 400 {"error":"未知 env","detail":"允许: prod, staging, lab, any","field":"env"}
-  → 400 {"error":"版本号过长","detail":"最长 40 字","field":"version"}
-  → 400 {"error":"证据过多","detail":"最多 20 条","field":"evidence"}
-  → 400 {"error":"证据过长","detail":"每条最多 200 字","field":"evidence"}
+  → 200 {"entry": <summarize 结果>, "runbook": <GET 条目结果>}
+  → 400 验证环境、版本或证据格式无效
   → 400 {"error":"仅 Runbook 支持验证","detail":""}       // 条目 type != runbook
   → 404 {"error":"条目不存在","detail":"<id>"}
   → 409 笔记版本已变更，须重新阅读后提交
@@ -601,7 +598,8 @@ POST /api/entry/<id>/verify  {"revision":"<GET 返回的版本>","env":"prod","v
 ```
 
 规则：
-- `env` 必须在 `ENV_VALUES = ("prod","staging","lab","any")` 内；`version` ≤ 40 字；`evidence` ≤ 20 条且每条 ≤ 200 字；三者皆可缺省（缺省写空串/空列表）；
+- 两个复核入口接受最多 120 字的单行环境和版本。环境必填，版本可缺省。快捷复核的证据可缺省，提供时最多 20 条单行文本，每条最多 200 字。
+- 快捷复核和登记复核共同追加 `review_log`。快捷记录标为 `source: "quick_verify"`，沿用手册已有的复核到期日。复核结果中的 `review.pending` 与 `review.reason` 说明该记录是否覆盖手册当前适用范围。
 - 写盘前用 `snapshot_history` 存一份历史（同一次写入只产生一份历史，验证本身不再额外快照）；
 - 写入的是「正文原始字节」的 hash：正文只改一个空格也会失配。
 
@@ -754,7 +752,11 @@ POST /api/ai/ask  {"q":"…","mode":"qa|diagnose|command|runbook","session_id":"
 
 ## 4.20 运行手册复核、标签治理与多轮问答
 
-- `POST /api/entry/<id>/review` 接收 `revision`、`reviewer`、`outcome`、`evidence` 和 `next_review`。通过复核时另需 `environment`、`version`。结论为 `verified`、`changes` 或 `deprecated`。前两种必须指定未来复核日期，停用会清除日期。复核记录随 Markdown 元数据和历史快照保存，查询 Runbook 时通过 `reviews` 返回。过期版本返回 409。
+- `POST /api/entry/<id>/review` 接收 `revision`、`reviewer`、`outcome`、`evidence` 和 `next_review`。通过复核时需 `environment`，`version` 可缺省。结论为 `verified`、`changes` 或 `deprecated`。前两种必须指定未来复核日期，停用会清除日期。复核记录随 Markdown 元数据和历史快照保存，查询 Runbook 时通过 `reviews` 返回。过期版本返回 409。
 - `GET /api/tags` 返回原标签和笔记数。 `PUT /api/tags` 接收 `{from,to}`，重命名或合并精确匹配的标签，返回 `{updated,failed}`。每篇成功修改的笔记各留一份版本快照。
 - `POST /api/ai/ask` 新增可选 `history:[{q,answer}]` 和 `observation`。只取最近 4 轮，现场文本上限 12000 字。前序问题用于补充检索，模型可修正先前判断。全部上下文与引文一起脱敏，引用仅接受本轮实际发送的知识库片段。能读取原文时，`passages` 返回该片段对应的笔记版本。
 
+
+### 核验历史 AI 引用
+
+`POST /api/ai/citation-versions` 接收 `{"ids":["<笔记 ID>"]}`，每批最多 100 个 ID。需要有效登录会话。返回 `items: [{id,state,version}]`，其中 `state` 为 `present`、`missing` 或 `unavailable`。存在时的 `version` 为原始 Markdown 的 SHA-256 前 16 位，与问答引用中的版本字段同口径。核验读取知识库本地文件，无模型外发，历史引用保留当时的版本。
