@@ -1,0 +1,110 @@
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+
+async function checkWorkspace(browser) {
+  const origin = process.env.QI_TEST_ORIGIN;
+  const [name, value] = process.env.QI_TEST_COOKIE.split("=");
+  const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  await context.addCookies([{ name, value, url: origin }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(9000);
+  const errors = [];
+  page.on("pageerror", error => { errors.push(error.message); console.error(error.message); });
+
+  try {
+    await page.goto(origin + "/#/home");
+    await page.locator("#home .home-head").waitFor();
+    assert.equal(await page.locator("#ui-sidebar").evaluate(el => getComputedStyle(el).backgroundColor),
+      "rgb(17, 38, 53)");
+    assert.equal(await page.locator(".home-question-submit").evaluate(el => getComputedStyle(el).backgroundColor),
+      "rgb(8, 118, 107)");
+
+    await page.locator("#home-check").getByRole("button", { name: /待复核手册/ }).click();
+    await page.getByRole("button", { name: /查看手册 重启 nginx/ }).waitFor();
+    assert.match(page.url(), /kind=pending_review/);
+    await page.locator("#audit-view").getByText("适用环境变化", { exact: true }).waitFor();
+    await page.getByRole("button", { name: /查看手册 重启 nginx/ }).click();
+    await page.getByRole("button", { name: "去复核", exact: true }).click();
+    assert.equal(await page.locator("#verify-env").inputValue(), "prod");
+    assert.equal(await page.locator("#verify-version").inputValue(), "2.0");
+    await page.locator("#verify-evidence").fill("浏览器回归 验证成功");
+    await page.locator("#verify-submit").click();
+    await page.locator("#verify-scrim").waitFor({ state: "hidden" });
+    await page.goBack();
+    await page.locator("#audit-view").getByText("没有待复核的运行手册").waitFor();
+
+    const pager = page.locator("#pager");
+    const rows = page.locator("#list .item");
+    const filters = ["pinned=1", "status=draft", "component=Kubernetes"];
+    for (const filter of filters) {
+      await page.goto(origin + "/#/list?" + filter);
+      await pager.getByText("共 51 篇 · 第 1/2 页").waitFor();
+      assert.equal(await rows.count(), 50);
+      await pager.getByRole("button", { name: "下一页" }).click();
+      await pager.getByText("共 51 篇 · 第 2/2 页").waitFor();
+      assert.ok(page.url().includes(filter));
+      assert.match(page.url(), /page=2/);
+      await page.reload();
+      await pager.getByText("共 51 篇 · 第 2/2 页").waitFor();
+      assert.equal(await rows.count(), 1);
+    }
+    const lastId = await rows.first().getAttribute("data-id");
+    const status = await page.evaluate(async id =>
+      (await fetch("/api/entry/" + encodeURIComponent(id), { method: "DELETE" })).status, lastId);
+    assert.equal(status, 200);
+    await page.reload();
+    await pager.getByText("共 50 篇 · 第 1/1 页").waitFor();
+    assert.ok(page.url().includes("component=Kubernetes"));
+    assert.doesNotMatch(page.url(), /page=2/);
+
+    let fail = true;
+    await page.route("**/api/entries?page=*", route => fail
+      ? route.fulfill({ status: 503, json: { error: "模拟列表请求失败" } })
+      : route.continue());
+    await page.goto(origin + "/#/list?type=runbook");
+    await page.locator("#list").getByText("列表加载失败：模拟列表请求失败").waitFor();
+    assert.ok(await pager.isHidden());
+    fail = false;
+    await page.locator("#list").getByRole("button", { name: "重试" }).click();
+    await rows.filter({ hasText: "重启 nginx" }).waitFor();
+    await page.unroute("**/api/entries?page=*");
+    let releaseOld;
+    let markOldStarted;
+    const oldStarted = new Promise(resolve => { markOldStarted = resolve; });
+    await page.route("**/api/entries?page=*&type=incident", async route => {
+      await new Promise(release => { releaseOld = release; markOldStarted(); });
+      await route.continue();
+    });
+    await page.evaluate(() => { location.hash = "#/list?type=incident"; });
+    await oldStarted;
+    await page.evaluate(() => { location.hash = "#/list?type=runbook"; });
+    await rows.filter({ hasText: "重启 nginx" }).waitFor();
+    const oldResponse = page.waitForResponse(response => response.url().includes("type=incident"));
+    releaseOld();
+    await (await oldResponse).finished();
+    // Let the old response complete its body and render handlers before checking.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await rows.filter({ hasText: "重启 nginx" }).count(), 1);
+
+    await page.evaluate(() => { location.hash = "#/list?type=guide"; });
+    await page.locator("#list").getByText(/列表加载失败：请求超时/).waitFor({ timeout: 24000 });
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  const browser = await chromium.launch({
+    executablePath: process.env.QI_CHROMIUM_PATH,
+    args: JSON.parse(process.env.QI_CHROMIUM_ARGS || "[]"),
+  });
+  try {
+    await checkWorkspace(browser);
+    console.log("Workspace browser regressions passed");
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
