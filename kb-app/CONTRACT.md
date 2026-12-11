@@ -749,3 +749,10 @@ POST /api/ai/ask  {"q":"…","mode":"qa|diagnose|command|runbook","session_id":"
 
 - 面板保存最近一次 `session_id`（localStorage），刷新后续用；「新会话」清空 `session_id` 与对话区。
 - 回答上方显示「第 N 轮 · 参考 K 轮上文」，引用显示标题 + `version` 前 8 位并可跳转 `#/entry/<id>`；`invalid_cites>0` 与 `missing` 各渲染一行提示。
+
+## 4.20 运行手册复核、标签治理与多轮问答
+
+- `POST /api/entry/<id>/review` 接收 `revision`、`reviewer`、`outcome`、`evidence` 和 `next_review`。通过复核时另需 `environment`、`version`。结论为 `verified`、`changes` 或 `deprecated`。前两种必须指定未来复核日期，停用会清除日期。复核记录随 Markdown 元数据和历史快照保存，查询 Runbook 时通过 `reviews` 返回。过期版本返回 409。
+- `GET /api/tags` 返回原标签和笔记数。 `PUT /api/tags` 接收 `{from,to}`，重命名或合并精确匹配的标签，返回 `{updated,failed}`。每篇成功修改的笔记各留一份版本快照。
+- `POST /api/ai/ask` 新增可选 `history:[{q,answer}]` 和 `observation`。只取最近 4 轮，现场文本上限 12000 字。前序问题用于补充检索，模型可修正先前判断。全部上下文与引文一起脱敏，引用仅接受本轮实际发送的知识库片段。能读取原文时，`passages` 返回该片段对应的笔记版本。
+

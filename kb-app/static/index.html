@@ -43,6 +43,8 @@
         <button class="nav-item" id="btn-rail-home" type="button" title="首页"><span class="ico">⌂</span><span class="label">首页</span></button>
         <button class="nav-item active" id="btn-rail-all" type="button" title="全部笔记"><span class="ico">☰</span><span class="label">全部笔记</span><span class="count" id="ui-count-all">…</span></button>
         <button class="nav-item" id="btn-rail-fav" type="button" title="我的收藏"><span class="ico">★</span><span class="label">我的收藏</span><span class="count" id="ui-count-fav">0</span></button>
+        <button class="nav-item" id="ui-nav-recent" type="button" title="最近浏览"><span class="ico">◷</span><span class="label">最近浏览</span></button>
+        <button class="nav-item" id="ui-nav-tags" type="button" title="标签管理"><span class="ico">▤</span><span class="label">标签管理</span></button>
         <button class="nav-item" id="btn-trash" type="button" title="回收站"><span class="ico">🗑</span><span class="label">回收站</span></button>
         <button class="nav-item" id="btn-rail-todos" type="button" title="待办中心"><span class="ico">☑</span><span class="label">待办中心</span></button>
         <button class="nav-item" id="btn-rail-audit" type="button" title="知识库体检"><span class="ico">✦</span><span class="label">知识库体检</span></button>
@@ -371,6 +373,11 @@
           <textarea class="wb-input" id="wb-input" rows="2" placeholder="问一句，答案会按步骤展开并附上引用原文" spellcheck="false"></textarea>
           <button class="wb-send" id="wb-send" type="submit">发送</button>
         </div>
+        <details class="wb-observation">
+          <summary>添加现场日志或配置</summary>
+          <p>发送时会携带最近 4 轮对话，和本轮现场记录一起由服务端脱敏。</p>
+          <textarea id="wb-observation" rows="3" maxlength="12000" aria-label="本轮现场日志或配置" placeholder="粘贴本轮观察，确认后随问题一并脱敏发送"></textarea>
+        </details>
         <div class="wb-foot"><span class="wb-foot-l" id="wb-egress"></span><span class="wb-foot-r" id="wb-meta"></span></div>
       </form>
     </section>

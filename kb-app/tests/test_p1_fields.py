@@ -224,7 +224,7 @@ class TestAuditExpiring(P1Case):
         self.assertEqual(by_id["guide-past"]["days"], -5)
         self.assertEqual(by_id["rb-soon"]["expires"], soon)
         for row in expiring:
-            self.assertEqual(sorted(row), ["days", "expires", "id", "title"])
+            self.assertEqual(sorted(row), ["days", "expires", "id", "title", "type"])
         # 审计 C2：stats 六键，expiring 计数取代「自己数列表长度」。
         # 契约 §4.19：stats 第七键 pending_review。这里的 4 条 runbook 由 write()
         # 直接写成 status=verified 且没有 verify_body_hash，按派生判据全部待复核。

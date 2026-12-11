@@ -2204,6 +2204,81 @@ function currentMetaValue(cur, key) {
   const hit = (state.entries || []).filter(function (e) { return e.id === cur.id; })[0];
   return hit ? hit[key] : "";
 }
+const REVIEW_LABELS = { verified: "通过复核", changes: "需要修订", deprecated: "停用" };
+
+function showRunbookReview(entry) {
+  const log = (entry.reviews || []).slice().reverse().map(function (item) {
+    return el("li", {}, [
+      el("strong", { text: String(item.at || "").slice(0, 10) + " · " + item.reviewer + " · " + REVIEW_LABELS[item.outcome] }),
+      el("p", { text: [item.environment, item.version, item.evidence].filter(Boolean).join(" · ") }),
+      el("small", { text: item.next_review ? "下次复核 " + item.next_review : "已停用" })
+    ]);
+  });
+  const history = el("details", { class: "review-history" }, [
+    el("summary", { text: "复核历史（" + log.length + "）" }), el("ol", {}, log)
+  ]);
+  const outcome = el("select", { required: true });
+  Object.keys(REVIEW_LABELS).forEach(function (key) {
+    outcome.appendChild(el("option", { value: key, text: REVIEW_LABELS[key] }));
+  });
+  const reviewer = el("input", { required: true, maxlength: 80, autocomplete: "off" });
+  const environment = el("input", { required: true, maxlength: 120, value: entry.meta.env || "" });
+  const version = el("input", { required: true, maxlength: 120, placeholder: "例如 Kubernetes 1.34" });
+  const evidence = el("textarea", { required: true, maxlength: 2000, rows: 4 });
+  const next = el("input", { type: "date", required: true });
+  const now = new Date();
+  next.min = fmtDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  next.value = fmtDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 90));
+  const field = (label, control) => el("label", { class: "fld" }, [el("span", { text: label }), control]);
+  const environmentField = field("验证环境", environment);
+  const versionField = field("适用版本", version);
+  const nextField = field("下次复核", next);
+  outcome.addEventListener("change", function () {
+    environmentField.hidden = versionField.hidden = outcome.value !== "verified";
+    environment.required = version.required = !versionField.hidden;
+    nextField.hidden = outcome.value === "deprecated";
+    next.required = !nextField.hidden;
+    if (!next.required) { next.value = ""; }
+  });
+
+  const error = el("p", { class: "err", role: "alert" });
+  const form = el("form", { id: "runbook-review-form", class: "runbook-review-form" }, [
+    field("结论", outcome), field("复核人", reviewer), environmentField, versionField,
+    field("验证证据或修订说明", evidence), nextField, error
+  ]);
+  const save = el("button", { class: "btn", type: "submit", form: form.id, text: "登记复核" });
+  form.addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    save.disabled = true;
+    error.textContent = "";
+    try {
+      const updated = await api("/api/entry/" + encodeURIComponent(entry.id) + "/review", {
+        method: "POST", body: {
+          revision: entry.revision, outcome: outcome.value, reviewer: reviewer.value,
+          environment: environment.value, version: version.value,
+          evidence: evidence.value, next_review: next.value
+        }
+      });
+      auditData = null;
+      closeModal();
+      if (state.current === entry && state.mode === "read") {
+        state.current = updated;
+        renderRead();
+        renderPanel();
+        loadHistory();
+      }
+      if (viewMode === "audit") { await renderAudit(); }
+      await loadList();
+      flash("复核已登记");
+    } catch (err) {
+      error.textContent = err.message;
+    } finally { save.disabled = false; }
+  });
+  openModal("复核运行手册 · " + entry.meta.title, [history, form], [
+    el("button", { class: "btn-mini", type: "button", text: "关闭", onclick: closeModal }), save
+  ]);
+}
+
 function renderReadAlerts(cur) {
   const host = $("read-alerts");
   if (!host) { return; }
@@ -2213,6 +2288,14 @@ function renderReadAlerts(cur) {
   const expires = String(currentMetaValue(cur, "expires") || "").trim();
   const type = String(currentMetaValue(cur, "type") || "").trim();
   const command = String(((cur.meta || {}).command) || "").trim();
+  if (cur.id && type === "runbook") {
+    host.appendChild(el("button", { class: "btn-mini", type: "button", text: "复核运行手册",
+      onclick: function () { showRunbookReview(cur); } }));
+    const latest = (cur.reviews || []).at(-1);
+    if (latest?.outcome === "verified") {
+      host.appendChild(el("p", { class: "ra", text: "最近验证 " + latest.environment + " · " + latest.version }));
+    }
+  }
   const env = String(currentMetaValue(cur, "env") || "").trim().toLowerCase();
   const readonly = isReadonlyEntry({ readonly: currentMetaValue(cur, "readonly") });
   if (risk === "high") {
@@ -2460,7 +2543,7 @@ async function selectEntry(id) {
     };
     viewMode = "read";
     closeListPanel();
-    rememberLastEntry(id);
+    rememberLastEntry(id, data.meta.title);
     setEntryHash(id);
     ai.summary = null; renderAiBlock();
     setMode("read"); renderPanel(); midEl.scrollTop = 0;
@@ -3933,6 +4016,14 @@ async function renderAudit() {
         el("span", { class: "audit-side" + (expired ? " over" : ""), text: side })
       ]);
       line.addEventListener("click", function () { goEntry(row.id); });
+      if (row.type === "runbook") {
+        line.appendChild(el("button", { class: "pane-toggle", type: "button", text: "复核",
+          onclick: async function (ev) {
+            ev.stopPropagation();
+            try { showRunbookReview(await api("/api/entry/" + encodeURIComponent(row.id))); }
+            catch (err) { flash("无法读取手册：" + err.message, true); }
+          } }));
+      }
       auditViewEl.appendChild(line);
     } else {
       const line = el("div", { class: "audit-row" }, [
@@ -5018,6 +5109,53 @@ async function purgeAllTrash(count) {
 }
 
 /* 通用浮层 */
+async function openTagManager() {
+  try {
+    const data = await api("/api/tags");
+    const source = el("select", { required: true });
+    source.appendChild(el("option", { value: "", text: "选择原标签" }));
+    (data.items || []).forEach(function (item) {
+      source.appendChild(el("option", { value: item.name, text: item.name + "（" + item.count + " 篇）" }));
+    });
+    const target = el("input", { required: true, maxlength: 80, autocomplete: "off" });
+    const status = el("p", { role: "status", text: "目标标签已存在时，受影响笔记会合并到目标标签。" });
+    const form = el("form", { id: "tag-manager-form", class: "runbook-review-form" }, [
+      el("label", { class: "fld" }, [el("span", { text: "原标签" }), source]),
+      el("label", { class: "fld" }, [el("span", { text: "目标标签" }), target]), status
+    ]);
+    const save = el("button", { class: "btn", type: "submit", form: form.id, text: "重命名或合并" });
+    form.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      save.disabled = true;
+      try {
+        const result = await api("/api/tags", { method: "PUT", body: { from: source.value, to: target.value } });
+        auditData = null;
+        if (state.current?.id && state.mode === "read") {
+          const before = state.current;
+          const fresh = await api("/api/entry/" + encodeURIComponent(before.id));
+          if (state.current === before && state.mode === "read") {
+            state.current = fresh;
+            renderRead();
+            renderPanel();
+          }
+        }
+        const failed = result.failed || [];
+        if (failed.length) {
+          status.textContent = "已更新 " + result.updated + " 篇，失败的笔记：" + failed.join("、");
+        } else {
+          closeModal();
+          flash("已更新 " + result.updated + " 篇笔记的标签");
+        }
+        loadList();
+      } catch (err) { status.textContent = err.message; }
+      finally { save.disabled = false; }
+    });
+    openModal("标签管理", [form], [
+      el("button", { class: "btn-mini", type: "button", text: "关闭", onclick: closeModal }), save
+    ]);
+  } catch (err) { flash("标签加载失败：" + err.message, true); }
+}
+
 function openModal(title, nodes, footNodes) {
   modalTitleEl.textContent = title;
   clear(modalBodyEl);
@@ -5751,6 +5889,13 @@ function renderAskBody() {
     aiLogEl.scrollTop = Math.max(0, aiLogEl.scrollTop + delta - 8);
   }
 }
+function recentAiHistory(thread) {
+  return (thread || []).filter(turn => turn.q && !turn.err).slice(-4).map(turn => ({
+    q: String(turn.q).slice(0, 500),
+    answer: String(turn.d?.answer || "").slice(0, 750)
+  }));
+}
+
 async function runAsk() {
   if (!aiInputEl) { return; }
   const q = aiInputEl.value.trim();
@@ -5760,7 +5905,9 @@ async function runAsk() {
   renderAskBody();
   let data = null, errText = "";
   try {
-    data = await api("/api/ai/ask", { method: "POST", body: aiAskBody(q) });
+    const askBody = aiAskBody(q);
+    askBody.history = recentAiHistory(ai.thread);
+    data = await api("/api/ai/ask", { method: "POST", body: askBody });
   } catch (err) {
     errText = aiErrText(err);
   }
@@ -7281,8 +7428,38 @@ function applyMdAction(action) {
 
 const LAST_ENTRY_KEY = "kb.last";
 
-function rememberLastEntry(id) {
-  try { if (id) { localStorage.setItem(LAST_ENTRY_KEY, id); } } catch (err) { /* 忽略 */ }
+const RECENT_ENTRIES_KEY = "kb.recentEntries";
+
+function recentEntries() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(RECENT_ENTRIES_KEY) || "[]");
+    return Array.isArray(rows) ? rows.filter(row => row && typeof row.id === "string").slice(0, 50) : [];
+  } catch (_) { return []; }
+}
+
+function rememberLastEntry(id, title) {
+  if (!id) { return; }
+  try {
+    localStorage.setItem(LAST_ENTRY_KEY, id);
+    const rows = [{ id, title: title || id, at: Date.now() }, ...recentEntries().filter(row => row.id !== id)];
+    localStorage.setItem(RECENT_ENTRIES_KEY, JSON.stringify(rows.slice(0, 50)));
+  } catch (_) { /* 隐私模式继续正常阅读 */ }
+}
+
+function openRecentEntries() {
+  const rows = recentEntries();
+  const list = el("div", { class: "recent-entries" });
+  rows.forEach(function (row) {
+    list.appendChild(el("button", {
+      class: "home-item", type: "button", onclick: function () { closeModal(); goEntry(row.id); }
+    }, [
+      el("span", { class: "home-item-t", text: row.title || row.id }),
+      el("time", { class: "home-item-m", text: wbkFmtTime(row.at) })
+    ]));
+  });
+  openModal("最近浏览", rows.length ? [list] : [el("p", { text: "本设备暂无阅读记录。" })], [
+    el("button", { class: "btn-mini", type: "button", text: "关闭", onclick: closeModal })
+  ]);
 }
 
 function lastEntryId() {
@@ -7611,6 +7788,8 @@ function bindEvents() {
   if (btnPinEl) { btnPinEl.addEventListener("click", togglePin); }
   if (btnAiDraftEl) { btnAiDraftEl.addEventListener("click", runAiDraft); }
   if (railTodosEl) { railTodosEl.addEventListener("click", function () { todoData = null; goHash("#/todos"); }); }
+  $("ui-nav-tags").addEventListener("click", openTagManager);
+  $("ui-nav-recent").addEventListener("click", openRecentEntries);
   if (railAuditEl) { railAuditEl.addEventListener("click", function () { auditData = null; goHash("#/audit"); }); }
   if (railHelpEl) {
     railHelpEl.addEventListener("click", function () { flash(shortcut("K") + " 搜索 · E 编辑 · " + shortcut("S") + " 保存 · Esc 退出 · [ ] 调宽", false, 3000); });
@@ -8721,7 +8900,10 @@ function uiRenderInfo() {
     tags.forEach(function (t) { tagsEl.appendChild(noteTagLink(t, "pill")); });
     if (!tags.length) { tagsEl.appendChild(el("span", { class: "empty-row", text: "暂无标签" })); }
     const add = el("span", { class: "pill-add", id: "ui-tag-add", role: "button", tabindex: "0", text: "＋ 添加标签" });
-    add.addEventListener("click", function () { uiSoon("标签编辑还没接上，先在属性面板里改。"); });
+    add.addEventListener("click", function () {
+      openInfo();
+      pPropsEl?.querySelector(".chip-input")?.focus();
+    });
     tagsEl.appendChild(add);
   }
   const relEl = document.getElementById("ui-rel");
@@ -9166,7 +9348,45 @@ function wbkRenderThread() {
   }
 
   th.forEach(function (t) {
-    wbThreadEl.appendChild(aiTurnEl({ q: t.q, d: t.d, err: t.err }));
+    const turn = aiTurnEl({ q: t.q, d: t.d, err: t.err });
+    if (t.savedId) {
+      turn.appendChild(el("button", { class: "btn-mini", type: "button", text: "打开已存草稿",
+        onclick: function () { wbkClose(true); goEntry(t.savedId); } }));
+    } else if (t.d?.answer && !t.d.refused) {
+      turn.appendChild(el("button", { class: "btn-mini", type: "button", text: "保存为草稿笔记",
+        onclick: async function (ev) {
+          const button = ev.currentTarget;
+          button.disabled = true;
+          try {
+            const cited = new Set((t.d.cites || []).map(c => c.id));
+            const passages = (t.d.passages || []).filter(p => cited.has(p.id));
+            const refs = passages.map(p => {
+              const revision = p.revision ? " · 版本 " + p.revision : "";
+              return "[[" + p.id + "]]" + revision + "\n\n"
+                + String(p.text || "").split("\n").map(line => "> " + line).join("\n");
+            });
+            const draft = await api("/api/entry", {
+              method: "POST", body: {
+                type: t.mode === "runbook" ? "runbook" : "guide",
+                title: "AI 草稿 · " + t.q.replace(/\s+/g, " ").slice(0, 60),
+                body: "## 问题\n\n" + t.q + "\n\n## 待核验的回答\n\n" + t.d.answer
+                  + "\n\n## 引用快照\n\n" + refs.join("\n\n"),
+                meta: { status: "draft", related: Array.from(cited) }
+              }
+            });
+            if (!draft.id) { throw new Error("未返回笔记编号"); }
+            t.savedId = draft.id;
+            wbkSave();
+            wbkRenderThread();
+            loadList();
+            loadFolders();
+          } catch (err) {
+            flash("草稿保存失败：" + err.message, true);
+            button.disabled = false;
+          }
+        } }));
+    }
+    wbThreadEl.appendChild(turn);
   });
 
   if (wbk.busy) {
@@ -9277,6 +9497,8 @@ async function wbkSend() {
   const mode = wbk.mode;
   const s = wbkActive();
   if (!Array.isArray(s.thread)) { s.thread = []; }
+  const observationInput = $("wb-observation");
+  const observation = observationInput?.value.trim() || "";
   if (wbInputEl) { wbInputEl.value = ""; }
   wbk.busy = true;
   wbk.pendingQ = q;
@@ -9284,11 +9506,15 @@ async function wbkSend() {
   let data = null;
   let errText = "";
   try {
-    data = await api("/api/ai/ask", { method: "POST", body: aiAskBody(q, mode) });
+    const askBody = aiAskBody(q, mode);
+    askBody.history = recentAiHistory(s.thread);
+    if (observation) { askBody.observation = observation; }
+    data = await api("/api/ai/ask", { method: "POST", body: askBody });
   } catch (err) {
     errText = aiErrText(err);
   }
   aiRememberSession(data);
+  if (data && observationInput?.value.trim() === observation) { observationInput.value = ""; }
   wbk.busy = false;
   wbk.pendingQ = "";
   s.thread.push(data ? { q: q, d: data, mode: mode, at: Date.now() } : { q: q, err: errText, mode: mode, at: Date.now() });

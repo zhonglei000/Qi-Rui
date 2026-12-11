@@ -495,6 +495,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._fail(405, "方法不允许", path)
             return self._json(api.entries(root, params))
 
+        if path == "/api/tags":
+            if method in ("GET", "HEAD"):
+                return self._json(api.tags(root))
+            if method == "PUT":
+                return self._json(api.rename_tag(root, self._json_body()))
+            return self._fail(405, "方法不允许", path)
+
         if path == "/api/components":
             if method not in ("GET", "HEAD"):
                 return self._fail(405, "方法不允许", path)
@@ -517,6 +524,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/entry/") and "/" in path[len("/api/entry/"):]:
             rest = path[len("/api/entry/"):]
+            if rest.endswith("/review"):
+                if method != "POST":
+                    return self._fail(405, "方法不允许", path)
+                return self._json(api.review_runbook(root, rest[:-len("/review")], self._json_body()))
             if rest.endswith("/task"):
                 if method != "PATCH":
                     return self._fail(405, "方法不允许", path)
