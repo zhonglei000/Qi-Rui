@@ -156,6 +156,23 @@ class TestPagedEntries(Base):
         self.assertEqual(paged["total"], 4)
         self.assertEqual(paged["total"], len(legacy))
 
+    def test_page_filters_before_counting_and_slicing(self):
+        self.seed("match", "runbook", "符合全部条件", "步骤", status="published",
+                  pinned=True, systems=["kubernetes", "etcd"])
+        self.seed("wrong-status", "runbook", "状态不同", "步骤", status="draft",
+                  pinned=True, systems=["kubernetes", "etcd"])
+        self.seed("not-pinned", "runbook", "未置顶", "步骤", status="published",
+                  systems=["kubernetes", "etcd"])
+        self.seed("wrong-component", "runbook", "组件不同", "步骤", status="published",
+                  pinned=True, systems=["kubernetes"])
+        filters = {"status": "published", "pinned": "1",
+                   "component": "etcd", "system": "kubernetes"}
+        payload = self.page(page="1", page_size="1", **filters)
+        self.assertEqual(payload["total"], 1)
+        self.assertFalse(payload["has_more"])
+        self.assertEqual([item["id"] for item in payload["entries"]], ["match"])
+        self.assertEqual(payload["entries"], self.page(**filters)["entries"])
+
     def test_q_falls_back_to_full_body_read_and_reports_it(self):
         for i in range(5):
             self.seed("q%d" % i, "scratch", "标题%d" % i, "普通正文 %d" % i)

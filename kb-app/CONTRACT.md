@@ -587,7 +587,7 @@ GET /api/wechat/bookmarklet-info
 ### 验证入口
 
 ```
-POST /api/entry/<id>/verify  {"env":"prod","version":"1.4","evidence":["…"]}
+POST /api/entry/<id>/verify  {"revision":"<GET 返回的版本>","env":"prod","version":"1.4","evidence":["…"]}
   → 200 {"entry": <summarize 结果>}          // status 置为 verified 并写全部 verify_* 字段
   → 400 {"error":"未知 env","detail":"允许: prod, staging, lab, any","field":"env"}
   → 400 {"error":"版本号过长","detail":"最长 40 字","field":"version"}
@@ -595,6 +595,8 @@ POST /api/entry/<id>/verify  {"env":"prod","version":"1.4","evidence":["…"]}
   → 400 {"error":"证据过长","detail":"每条最多 200 字","field":"evidence"}
   → 400 {"error":"仅 Runbook 支持验证","detail":""}       // 条目 type != runbook
   → 404 {"error":"条目不存在","detail":"<id>"}
+  → 409 笔记版本已变更，须重新阅读后提交
+  → 428 缺少 revision
   → 405 任何非 POST 方法（GET/HEAD 亦 405）；无会话 cookie → 401
 ```
 
@@ -675,7 +677,7 @@ GET /api/entry/<id>/aggregate
 - `PUT /api/entry/<id>` 接受顶层 `base_mtime`（整数秒，取自列表项 `mtime`）；
 - 提供且 `int(os.path.getmtime(path)) != base_mtime` → 409：
   `{"error":"条目已被外部修改","detail":"服务器上的版本比你打开时新","server_mtime":<int>,"field":"base_mtime"}`，不写盘；
-- 不提供 `base_mtime` 时行为与旧版完全一致；
+- 浏览器保存时传入打开编辑或创建草稿时的 `revision`，正文更新缺少该字段返回 428。若提供的 `revision` 与当前版本不符，返回 409，并在 `server_revision` 中返回当前版本。用户确认覆盖后以该版本提交；
 - `GET /api/entry/<id>` 顶层返回 `mtime`（整数秒，`int(os.path.getmtime(path))`），供前端在打开编辑时记录基线；404/422 分支不返回该键。
 
 ### 标题修改只重写 front-matter

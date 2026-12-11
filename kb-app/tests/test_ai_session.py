@@ -142,6 +142,13 @@ class TestSessionStore(SessionCase):
         self.assertNotIn("第 1 轮", joined)   # 预算装不下的最旧一轮被丢掉
         self.assertEqual(body["history_turns"], len(texts))
 
+    def test_outbound_history_is_redacted(self):
+        sid = self.ask(QUESTION + " password=exampleHistorySecret")["session_id"]
+        self.ask(sid=sid)
+        self.assertTrue(self.fake.history_messages())
+        sent = json.dumps(self.fake.calls[-1]["messages"], ensure_ascii=False)
+        self.assertNotIn("exampleHistorySecret", sent)
+
     def test_seven_turns_keep_latest_six(self):
         sid = ""
         for index in range(7):
@@ -172,6 +179,20 @@ class TestCiteBinding(SessionCase):
             item = body[group][0]
             self.assertEqual(item["version"], expected, group)
             self.assertEqual(item["mtime"], cite["mtime"], group)
+
+    def test_source_changed_during_answer_invalidates_cite(self):
+        def answer_after_update(*args, **kwargs):
+            self.add(body="磁盘 inode 正文已替换")
+            return self.fake(*args, **kwargs)
+
+        with mock.patch.object(client, "chat", answer_after_update):
+            result = self.ask()
+
+        self.assertTrue(result["refused"])
+        self.assertEqual(result["answer"], "")
+        self.assertEqual(result["cites"], [])
+        self.assertEqual(result["invalid_cites"], 1)
+        self.assertIn("已更新", result["reason"])
 
     def test_deleted_source_invalidates_cite(self):
         sid = self.ask()["session_id"]

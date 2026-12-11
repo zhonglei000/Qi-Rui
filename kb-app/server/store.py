@@ -293,7 +293,10 @@ def atomic_write(path, text):
 
 def read_entry(path):
     with open(path, "r", encoding="utf-8", newline="") as handle:
-        text = handle.read()
+        return parse_entry(handle.read())
+
+
+def parse_entry(text):
     header, body = split_front_matter(text)
     meta = parse_header(header)
     for field in LIST_FIELDS:

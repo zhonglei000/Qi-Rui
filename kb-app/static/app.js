@@ -2493,7 +2493,7 @@ function setMode(mode, opts) {
   /* v19：进编辑只记基线，不写草稿；title/body 偏离基线才落 localStorage */
   state.editBase = {
     title: String((current.meta && current.meta.title) || ""),
-    body: String(current.body || ""),
+    body: editorText(current.body),
     mtime: currentMtimeSec(current)
   };
   syncEditorFolder(current);
@@ -2540,7 +2540,8 @@ async function selectEntry(id) {
          保存基线只能靠这个字段，不能再从 state.entries 里翻 */
       mtime: (data && Number(data.mtime)) || null,
       revision: (data && data.revision) || null,
-      tasks: (data && Array.isArray(data.tasks)) ? data.tasks : []
+      tasks: (data && Array.isArray(data.tasks)) ? data.tasks : [],
+      reviews: (data && Array.isArray(data.reviews)) ? data.reviews : []
     };
     viewMode = "read";
     closeListPanel();
@@ -2622,6 +2623,10 @@ async function showSaveConflict(current) {
   }
 }
 
+function editorText(body) {
+  return String(body || "").replace(/\r\n?/g, "\n");
+}
+
 async function saveEntry() {
   if (btnSave.disabled) { return false; }
   const current = state.current;
@@ -2640,35 +2645,40 @@ async function saveEntry() {
   const body = String(bodyInputEl.value || "");
   btnSave.disabled = true;
   try {
-    const meta = Object.assign({}, current.meta, { title: title });
-    const payloadMeta = Object.assign({}, meta);
-    /* Runbook 的 verified 只能由验证入口写：普通保存显式带 status=verified 会被后端
-       400 拒绝，反而让「正文已修改」的待复核态永远出不来。正文保存时省略这个字段，
-       服务端保留原 status，复核横幅才有机会出现。 */
-    if (entryTypeOf(current) === "runbook" && String(payloadMeta.status || "") === "verified") {
-      delete payloadMeta.status;
+    const payload = { meta: { title }, revision: state.editRevision };
+    const original = String(current.body || "");
+    if (body !== editorText(original) || state.editRevision !== current.revision) {
+      payload.body = original.includes("\r\n") && !original.replace(/\r\n/g, "").includes("\n")
+        ? body.replace(/\n/g, "\r\n") : body;
     }
-    const payload = { meta: payloadMeta, body: body };
-    /* v19：带打开编辑时的服务器 mtime；服务器发现文件已变就回 409，交给冲突弹层 */
-    const baseMtime = state.editBase ? state.editBase.mtime : null;
-    if (baseMtime != null) { payload.base_mtime = baseMtime; }
-    await api("/api/entry/" + encodeURIComponent(current.id), { method: "PUT", body: payload });
-    current.meta = meta; current.body = body;
+    const saved = await api("/api/entry/" + encodeURIComponent(current.id), { method: "PUT", body: payload });
+    current.meta.title = title;
+    if ("body" in payload) { current.body = payload.body; }
+    current.revision = saved.revision;
+    if (state.current !== current || state.mode !== "edit") { return true; }
+    state.editRevision = saved.revision;
+    state.editBase = { title, body, mtime: null };
+    if (titleInputEl.value.trim() !== title || bodyInputEl.value !== body) {
+      writeDraftNow(true);
+      flash("已保存提交时的版本，后续输入仍在草稿中");
+      return false;
+    }
     dropDraft(current.id);
-    /* v19：PUT 不回 mtime，必须重新 GET 才能拿到新基线；否则连续第二次保存会拿旧基线误报 409 */
-    try { await refreshCurrentEntry(); } catch (e) { /* 复核态刷新失败不影响保存结果 */ }
-    state.editBase = { title: title, body: body, mtime: currentMtimeSec(current) };
     state.dirty = false; setMode("read"); renderPanel(); flash("已保存");
+    try {
+      if (await refreshCurrentEntry() && state.mode === "read") { renderRead(); renderPanel(); }
+    } catch (_) { /* 正文已经保存 */ }
     await loadList();
-    /* 列表刚回来时条目 mtime 已刷新，再校准一次基线兜底 */
-    if (state.editBase) { state.editBase.mtime = currentMtimeSec(current); }
     loadChain();
     loadFolders();
     syncDraftBar();
     return true;
   } catch (err) {
     /* 409 = 别人先改了：不覆盖、不丢草稿，弹三选 */
-    if (err && Number(err.status) === 409) { openConflict(err.payload); return false; }
+    if (err && Number(err.status) === 409) {
+      if (state.current === current && state.mode === "edit") { openConflict(err.payload); }
+      return false;
+    }
     flash("保存失败：" + err.message, true);
     return false;
   } finally {
@@ -2826,10 +2836,14 @@ async function refreshCurrentEntry() {
   cur.body = (data && data.body) || "";
   cur.review = (data && data.review) || null;
   cur.mtime = (data && Number(data.mtime)) || null;
+  cur.revision = data.revision;
+  cur.tasks = data.tasks || [];
+  cur.reviews = data.reviews || [];
   return cur;
 }
 
 let verifyReturnFocus = null;
+let verifyTarget = null;
 
 function verifyModalVisible() {
   const host = $("verify-scrim");
@@ -2863,6 +2877,7 @@ function openVerifyModal() {
   if (!host) { return; }
   if (!cur || !cur.id) { flash("先选中一篇 Runbook", true); return; }
   if (entryTypeOf(cur) !== "runbook") { flash("仅 Runbook 支持验证", true); return; }
+  verifyTarget = { id: cur.id, revision: cur.revision };
   const meta = cur.meta || {};
   const envSel = $("verify-env"), verInput = $("verify-version");
   const evInput = $("verify-evidence"), oldBox = $("verify-old");
@@ -2909,11 +2924,12 @@ function closeVerifyModal(restoreFocus) {
     try { verifyReturnFocus.focus(); } catch (e) { /* 忽略 */ }
   }
   verifyReturnFocus = null;
+  verifyTarget = null;
 }
 
 async function submitVerify() {
   const cur = state.current;
-  if (!cur || !cur.id) { closeVerifyModal(); return; }
+  if (!cur || cur.id !== verifyTarget?.id) { closeVerifyModal(); return; }
   const env = String(($("verify-env") || {}).value || "").trim();
   const version = String(($("verify-version") || {}).value || "").trim();
   const raw = String(($("verify-evidence") || {}).value || "");
@@ -2928,7 +2944,7 @@ async function submitVerify() {
   if (btn) { btn.disabled = true; btn.textContent = "提交中…"; }
   try {
     const res = await api("/api/entry/" + encodeURIComponent(cur.id) + "/verify", {
-      method: "POST", body: { env: env, version: version, evidence: lines }
+      method: "POST", body: { env, version, evidence: lines, revision: verifyTarget.revision }
     });
     const entry = (res && res.entry) || null;
     if (entry && state.current === cur) {
@@ -4526,11 +4542,11 @@ function readDraft(id) {
     return d && typeof d.at === "number" ? d : null;
   } catch (err) { return null; }
 }
-function writeDraft(id, title, body, baseMtime) {
+function writeDraft(id, title, body, baseMtime, revision) {
   const base = baseMtime == null ? null : Number(baseMtime);
   try {
     localStorage.setItem(draftKey(id), JSON.stringify({
-      title: title, body: body, at: Date.now(),
+      title: title, body: body, at: Date.now(), revision,
       base_mtime: base != null && isFinite(base) ? Math.floor(base) : null
     }));
   } catch (err) { /* 隐私模式忽略 */ }
@@ -4557,7 +4573,7 @@ function writeDraftNow(force) {
   const title = titleInputEl.value;
   const body = bodyInputEl.value;
   if (!force && base && title === base.title && body === base.body) { return false; }
-  writeDraft(entryKey(cur), title, body, base ? base.mtime : null);
+  writeDraft(entryKey(cur), title, body, base ? base.mtime : null, state.editRevision);
   return true;
 }
 function scheduleDraft() {
@@ -4660,6 +4676,8 @@ function applyDraftToEditor(draft) {
   if (state.mode !== "edit") { setMode("edit", { skipDraftGate: true }); }
   titleInputEl.value = draft.title || "";
   bodyInputEl.value = draft.body || "";
+  state.editRevision = draft.revision ?? null;
+  if (state.editBase) { state.editBase.mtime = draft.base_mtime ?? null; }
   state.dirty = true;
   autoGrowBody();
   updateEditHint();
@@ -4772,6 +4790,7 @@ function openConflict(payload) {
   if (!cur || !cur.id) { return; }
   conflictPending = {
     id: cur.id,
+    revision: payload?.server_revision,
     title: String(titleInputEl.value || "").trim() || String((cur.meta && cur.meta.title) || ""),
     body: String(bodyInputEl.value || "")
   };
@@ -4794,25 +4813,41 @@ async function conflictOverwrite() {
   if (!p || !cur || cur.id !== p.id) { closeConflict(); return; }
   conflictOverwriteEl.disabled = true;
   try {
-    const meta = Object.assign({}, cur.meta, { title: p.title });
-    /* 覆盖 = 明知别人改过还按我的版本写，所以不带 base_mtime */
-    await api("/api/entry/" + encodeURIComponent(p.id), { method: "PUT", body: { meta: meta, body: p.body } });
-    cur.meta = meta;
+    const saved = await api("/api/entry/" + encodeURIComponent(p.id), {
+      method: "PUT", body: { meta: { title: p.title }, body: p.body, revision: p.revision ?? null }
+    });
+    cur.meta.title = p.title;
     cur.body = p.body;
+    cur.revision = saved.revision;
+    if (state.current !== cur || state.mode !== "edit") {
+      if (conflictPending === p) { closeConflict(); }
+      return;
+    }
+    state.editRevision = saved.revision;
+    state.editBase = { title: p.title, body: p.body, mtime: null };
+    if (titleInputEl.value.trim() !== p.title || bodyInputEl.value !== p.body) {
+      writeDraftNow(true);
+      closeConflict();
+      flash("已保存冲突弹窗中的版本，后续输入仍在草稿中");
+      return;
+    }
+    dropDraft(cur.id);
     state.dirty = false;
-    /* 覆盖后服务器 mtime 变了：重新 GET 拿新基线，下一次普通保存才不会误判冲突 */
-    try { await refreshCurrentEntry(); } catch (e) { /* 基线刷新失败不阻断 */ }
-    state.editBase = { title: p.title, body: p.body, mtime: currentMtimeSec(cur) };
     closeConflict();
     setMode("read");
     renderPanel();
     flash("已覆盖保存");
+    try {
+      if (await refreshCurrentEntry() && state.mode === "read") { renderRead(); renderPanel(); }
+    } catch (_) { /* 正文已经保存 */ }
     await loadList();
-    if (state.editBase) { state.editBase.mtime = currentMtimeSec(cur); }
+    loadChain();
     loadFolders();
     syncDraftBar();
   } catch (err) {
-    flash("覆盖保存失败：" + (err && err.message ? err.message : "未知错误"), true);
+    if (err.status === 409) {
+      if (state.current === cur && state.mode === "edit") { openConflict(err.payload); }
+    } else { flash("覆盖保存失败：" + err.message, true); }
   } finally {
     conflictOverwriteEl.disabled = false;
   }
@@ -4895,7 +4930,7 @@ function hasUnsaved() {
   const title = titleInputEl ? titleInputEl.value : "";
   const body = bodyInputEl ? String(bodyInputEl.value || "") : "";
   if (title !== String((cur.meta && cur.meta.title) || "")) { return true; }
-  return body !== String(cur.body || "");
+  return body !== editorText(cur.body);
 }
 
 function askDirty(reason) {
@@ -9248,7 +9283,7 @@ function wbkLoad() {
         title: String(it.title || "新对话"),
         mode: WB_MODES[it.mode] ? it.mode : "qa",
         at: Number(it.at) || Date.now(),
-        thread: Array.isArray(it.thread) ? it.thread.slice(0, 60) : []
+        thread: Array.isArray(it.thread) ? it.thread.slice(-60) : []
       });
     });
     wbk.store = { v: 1, active: String(data.active || ""), list: list };
@@ -9519,6 +9554,7 @@ async function wbkSend() {
   wbk.busy = false;
   wbk.pendingQ = "";
   s.thread.push(data ? { q: q, d: data, mode: mode, at: Date.now() } : { q: q, err: errText, mode: mode, at: Date.now() });
+  s.thread = s.thread.slice(-60);
   if (!s.title || s.title === "新对话") {
     s.title = q.length > 24 ? q.slice(0, 24) + "…" : q;
   }
