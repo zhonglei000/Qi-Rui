@@ -164,15 +164,19 @@ def _meta_item(meta, path, mtime):
 
 
 def _matches(item, type_, tag, system_name, risk_values, env_values,
-             folder, subtree, needle):
+             folder, subtree, needle, statuses=(), pinned=False, component_name=""):
     """筛选判据（与 list_entries 完全同口径，q 只比 id/title/excerpt/tags/systems）。"""
     if type_ and item["type"] != type_:
         return False
     if tag and tag not in item["tags"]:
         return False
-    if system_name:
-        names = [name.strip().lower() for name in item["systems"]]
-        if system_name not in names:
+    if statuses and item["status"].strip().lower() not in statuses:
+        return False
+    if pinned and not item["pinned"]:
+        return False
+    if system_name or component_name:
+        names = {name.strip().lower() for name in item["systems"]}
+        if any(name and name not in names for name in (system_name, component_name)):
             return False
     if risk_values and item["risk"].strip().lower() not in risk_values:
         return False
@@ -235,7 +239,8 @@ def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
 
 
 def list_entries_page(root, page=1, page_size=50, type_=None, tag=None, q=None,
-                      folder=None, subtree=False, system=None, risk=None, env=None):
+                      folder=None, subtree=False, system=None, risk=None, env=None,
+                      statuses=(), pinned=False, component=None):
     """先只读 front-matter 筛选/计数，再只给当页读正文（契约 §4.21）。
 
     q 需要 excerpt 才能匹配，带 q 时退回逐篇读正文；body_reads 如实统计本次
@@ -247,10 +252,14 @@ def list_entries_page(root, page=1, page_size=50, type_=None, tag=None, q=None,
     risk_values = _multi_values(risk) if risk is not None else []
     env_values = _multi_values(env) if env is not None else []
     needle = (q or "").strip().lower() or None
+    component_name = str(component or "").strip().lower()
     body_reads = 0
     rows = []  # (item, path, meta, body)；body 非 None 表示筛选阶段已读过
     for path in store.iter_md_files(root):
-        mtime = os.path.getmtime(path)
+        try:
+            mtime = os.path.getmtime(path)
+        except FileNotFoundError:
+            continue
         try:
             if needle:
                 meta, body = store.read_entry(path)
@@ -261,13 +270,14 @@ def list_entries_page(root, page=1, page_size=50, type_=None, tag=None, q=None,
                 body = None
                 item = _meta_item(meta, path, mtime)
         except (store.StoreError, UnicodeDecodeError, OSError) as exc:
-            rows.append((_unparsed_item(path, mtime, exc), path, None, None))
+            if not any((type_, tag, system_name, risk_values, env_values, needle, statuses, pinned, component_name)) and folder is None:
+                rows.append((_unparsed_item(path, mtime, exc), path, None, None))
             continue
         if not _matches(item, type_, tag, system_name, risk_values, env_values,
-                        folder, subtree, needle):
+                        folder, subtree, needle, statuses, pinned, component_name):
             continue
         rows.append((item, path, meta, body))
-    rows.sort(key=lambda row: ((row[0].get("date") or ""), (row[0].get("mtime") or 0)),
+    rows.sort(key=lambda row: ((row[0].get("date") or ""), (row[0].get("mtime") or 0), row[0]["id"]),
               reverse=True)
     total = len(rows)
     start = (page - 1) * page_size

@@ -131,21 +131,22 @@ def _evidence(root, hits, question):
     passages = []
     total = 0
     for hit in hits:
-        text = ""
-        title = hit.get("title") or ""
-        path = None
-        revision = ""
+        path = store.find_path(root, hit["id"])
+        if not path:
+            continue
         try:
-            path = store.find_path(root, hit["id"])
-            meta, body = store.read_entry(path)
-            text = _relevant_chunk(body, terms)
-            title = meta.get("title") or title
-            revision = store.entry_revision(meta, body)
-        except Exception:
-            text = ""
+            with open(path, "rb") as handle:
+                raw = handle.read()
+                mtime = int(os.fstat(handle.fileno()).st_mtime)
+            meta, body = store.parse_entry(raw.decode("utf-8"))
+        except (OSError, UnicodeError, store.StoreError):
+            continue
+        text = _relevant_chunk(body, terms)
         if not text:
-            text = (hit.get("snippet") or "").replace("<mark>", "").replace("</mark>", "")[:600]
-        version, mtime, _alive = _fingerprint(path)
+            continue
+        title = meta.get("title") or hit.get("title") or ""
+        version = hashlib.sha256(raw).hexdigest()[:VERSION_HEX]
+        revision = store.entry_revision(meta, body)
         block = "- id: %s\n  标题: %s\n  正文摘录: %s" % (hit["id"], title, text)
         if total + len(block) > MAX_EVIDENCE:
             break
@@ -211,17 +212,21 @@ def _binding(root, entry_id, title=""):
             "version": version, "mtime": mtime, "alive": alive}
 
 
-def _bind_cites(root, cites):
-    """生成答案后逐条校验：源笔记不在了就从 cites 摘掉并计数。"""
+def _bind_cites(root, cites, passages):
+    """只返回仍可验证、且与作答时原文相同的引用快照。"""
     kept, invalid = [], 0
+    snapshots = {item["id"]: item for item in passages}
     for cite in cites:
         bound = _binding(root, cite["id"])
-        if not bound["alive"]:
+        snapshot = snapshots.get(cite["id"])
+        if not bound["alive"] or not snapshot or bound["version"] != snapshot["version"]:
             invalid += 1
             continue
-        if isinstance(cite.get("seq"), int):
-            bound["seq"] = cite["seq"]
-        kept.append(bound)
+        stable = {key: snapshot[key] for key in ("id", "title", "version", "mtime", "revision")}
+        stable["alive"] = True
+        if "seq" in cite:
+            stable["seq"] = cite["seq"]
+        kept.append(stable)
     return kept, invalid
 
 
@@ -410,6 +415,13 @@ def handle(root, payload):
     stats = {"redacted": 0}
     query = "\n".join([question, *[turn["q"] for turn in reversed(history)]])
     evidence, passages = _evidence(root, hits, query)
+    if not passages:
+        return _record(root, sid, turn_no, history_turns, question, {
+            "answer": "", "cites": [], "refused": True,
+            "reason": ("引用的源笔记已删除" if all(not _binding(root, hit["id"])["alive"] for hit in hits)
+                       else "未取得可引用的笔记正文"),
+            "passages": [], "mode": mode, "sent_chars": 0, "redacted": 0,
+            "invalid_cites": len(hits)})
     context = "问题: " + question
     if history:
         context += "\n前序对话（历史判断可修正，不作引用证据）:\n" + json.dumps(history, ensure_ascii=False)
@@ -420,7 +432,8 @@ def handle(root, payload):
         system_prompt += ("\n历史回答未经验证；若当前问题或现场记录推翻前序判断，明确修正。"
                           "引文只能取自本轮提供的知识库证据。")
     messages = [{"role": "system", "content": system_prompt}]
-    messages.extend({"role": "system", "content": text} for text in history_texts)
+    messages.extend({"role": "system", "content": redact.redact_text(text, mapping, stats)}
+                    for text in history_texts)
     messages.append({"role": "user", "content": redact.redact_text(
         context + "\n证据:\n" + evidence, mapping, stats)})
     max_tokens = MODE_MAX_TOKENS.get(mode) or DEFAULT_MAX_TOKENS
@@ -458,11 +471,14 @@ def handle(root, payload):
             "missing": _missing(question), "invalid_cites": 0})
 
     # 引用必须指向「此刻仍在」的源笔记版本：已删除的条目不能继续当依据
-    kept, invalid = _bind_cites(root, cites)
+    kept, invalid = _bind_cites(root, cites, passages)
+    invalid += sum(cite["id"] not in allowed for cite in
+                   _normalize_cites(parsed.get("cites"), {hit["id"] for hit in hits}))
     if not kept:
         return _record(root, sid, turn_no, history_turns, question, {
             "answer": "", "cites": [], "refused": True,
-            "reason": "引用的源笔记已删除", "invalid_cites": invalid,
+            "reason": ("引用的源笔记已删除" if all(not _binding(root, c["id"])["alive"] for c in cites)
+                       else "引用的源笔记已更新，请重新提问"), "invalid_cites": invalid,
             "sources": _sources(root, hits), "passages": passages, "mode": mode,
             "sent_chars": sent_chars, "redacted": stats["redacted"],
             "missing": _missing(question)})

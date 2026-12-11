@@ -48,6 +48,7 @@ class Base(unittest.TestCase):
     def verify(self, entry_id, env="prod", version="1.4", evidence=("手动执行成功",)):
         return api.verify_entry(self.root, entry_id,
                                 {"env": env, "version": version,
+                                 "revision": api.get_entry(self.root, entry_id)[1]["revision"],
                                  "evidence": list(evidence)})
 
     def summarize(self, entry_id):
@@ -92,6 +93,17 @@ class TestVerifyFields(Base):
 
 
 class TestVerifyEndpoint(Base):
+    def test_verify_requires_current_revision(self):
+        self.write("rb-1", "runbook", "etcd 重启", "原始正文\n")
+        old = api.get_entry(self.root, "rb-1")[1]["revision"]
+        self.assertEqual(api.update_entry(self.root, "rb-1", {"body": "修改后的正文\n"})[0], 200)
+        before = self.raw("rb-1")
+        evidence = {"env": "prod", "version": "1.4", "evidence": ["手动执行成功"]}
+        self.assertEqual(api.verify_entry(self.root, "rb-1", evidence)[0], 428)
+        self.assertEqual(api.verify_entry(self.root, "rb-1", dict(evidence, revision=old))[0], 409)
+        self.assertEqual(self.raw("rb-1"), before)
+        self.assertEqual(self.verify("rb-1")[0], 200)
+
     def test_verify_writes_snapshot_hash_and_evidence(self):
         body = "## 步骤\n1. systemctl restart etcd\n"
         self.write("rb-1", "runbook", "etcd 重启", body, env="prod", version="1.4")

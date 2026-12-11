@@ -404,7 +404,8 @@ def entries(root, params):
         page_size = _int_arg(params.get("page_size"), 50, 1, 200)
         return 200, _store.list_entries_page(root, page, page_size, type_, tag, q,
                                              folder, subtree, system=system,
-                                             risk=risk, env=env)
+                                             risk=risk, env=env, statuses=_multi_arg(params.get("status")),
+                                             pinned=_store.truthy(params.get("pinned")), component=params.get("component"))
     offset = _int_arg(params.get("offset"), 0, 0, 2 ** 31 - 1)
     items = _store.list_entries(
         root, None, type_, tag, q, folder, subtree, system=system,
@@ -926,7 +927,9 @@ def update_entry(root, entry_id, payload, internal=False):
 
     revision = _store.entry_revision(meta, body)
     if "revision" in payload and payload["revision"] != revision:
-        return err(409, "笔记已更新，请比较最新版本后再保存", "", "revision")
+        status, conflict = err(409, "笔记已更新，请比较最新版本后再保存", "", "revision")
+        conflict["server_revision"] = revision
+        return status, conflict
 
     patch = payload.get("meta") or {}
     if not isinstance(patch, dict):
@@ -1097,6 +1100,7 @@ def _verify_evidence(raw):
     return evidence
 
 
+@_store.serialize_entry_write
 def verify_entry(root, entry_id, payload):
     """POST /api/entry/<id>/verify：写验证指纹并把 runbook 置为 verified。"""
     path = _store.find_path(root, entry_id)
@@ -1110,6 +1114,10 @@ def verify_entry(root, entry_id, payload):
         return err(422, "条目解析失败", str(exc))
     if str(meta.get("type") or "") != "runbook":
         return err(400, "仅 Runbook 支持验证", "")
+    if "revision" not in payload:
+        return err(428, "复核需要读取时的笔记版本", "", "revision")
+    if payload["revision"] != _store.entry_revision(meta, body):
+        return err(409, "手册已更新，请重新阅读后验证", "", "revision")
     env = payload.get("env")
     if not isinstance(env, str) or env.strip() not in ENV_VALUES:
         return err(400, "未知 env", "允许: " + ", ".join(ENV_VALUES), "env")
