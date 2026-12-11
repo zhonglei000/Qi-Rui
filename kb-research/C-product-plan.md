@@ -1,7 +1,7 @@
 # 个人运维知识库 · 调研结论与产品规划
 
 > 代号 **ops-kb**（工作名：运维手账） · 规划版本 v1 · 2026-11-04
-> 适用：单人自用、部署在阿里云跳板机（hostname `jumpbox`，203.0.113.10）
+> 适用：单人自用、部署在阿里云跳板机（hostname `jumpbox`，47.108.171.0）
 > 配套调研：`A-open-source-survey.md`（12 个现成方案横评）、`B-ops-kb-practice.md`（条目模型与实践规范）
 
 ---
@@ -37,7 +37,7 @@
 | Docker | 29.5.0，**Swarm active**，1 个 registry 容器 | 已有编排在跑，不往里加服务（避免影响现有负载） |
 | nginx | 运行中，占 80 / 81 / 443 / 8080 / 28080 / 29999 | 8443 **空闲可用**；反代模式成熟，照抄即可 |
 | 其他常驻 | mysqld(3306)、cockpit(9090)、vsftpd、dockerd、**memwatch.service** | memwatch 是内存看门狗 → 证明这台机器内存紧张是常态 |
-| TLS 证书 | `/etc/nginx/ssl/mall/server.crt`，CN=203.0.113.10，SAN 含 IP+DNS:jumpbox，有效期至 2029-01-26（自签） | 可复用，但浏览器需信任一次 |
+| TLS 证书 | `/etc/nginx/ssl/mall/server.crt`，CN=47.108.171.0，SAN 含 IP+DNS:jumpbox，有效期至 2029-01-26（自签） | 可复用，但浏览器需信任一次 |
 | 防火墙 | firewalld inactive | 暴露面完全由**阿里云安全组**决定 → 需你放行 8443 |
 | 现有数据 | /root 下几乎空（1.txt、workspace/、一个 .sql），**0 篇 Markdown** | 新库从空开始，符合"暂不迁移"的决定 |
 
@@ -211,7 +211,7 @@ kb-vault/
 
 ### 6.6 公众号文章专项（结论来自实测，不是推测）
 
-**实测记录（2026-11-04，跳板机 203.0.113.10）**
+**实测记录（2026-11-04，跳板机 47.108.171.0）**
 
 - `https://mp.weixin.qq.com/` → HTTP 200；`mmbiz.qpic.cn` 可达；pypi / npm / github 出网正常 → **出网本身不是障碍**。
 - 请求一篇文章（`/s/6pS4...`，浏览器 UA 与 MicroMessenger UA 各试一次）→ **HTTP 302 → `/mp/wappoc_appmsgcaptcha?poc_token=...`，落地页文案是"环境异常，完成验证后即可继续访问"**。即：机房 IP + 无登录态的服务端直连必然被反爬拦住。
@@ -345,7 +345,7 @@ _derived/                     # 与 vault 同级，不进 vault 的 git
 ### 8.1 入口与认证（复用已有 nginx）
 
 - 应用只监听 `127.0.0.1:8481`（对外不可见）。
-- nginx 新增 `/etc/nginx/conf.d/kb.conf`：`listen 8443 ssl`（**已实测空闲**），复用 `/etc/nginx/ssl/mall/server.crt`（CN=203.0.113.10，SAN 含 IP，2029 到期），启用 `auth_basic`（htpasswd 放 `/etc/nginx/.htpasswd-kb`，用 `openssl passwd -apr1` 生成，零额外依赖）。
+- nginx 新增 `/etc/nginx/conf.d/kb.conf`：`listen 8443 ssl`（**已实测空闲**），复用 `/etc/nginx/ssl/mall/server.crt`（CN=47.108.171.0，SAN 含 IP，2029 到期），启用 `auth_basic`（htpasswd 放 `/etc/nginx/.htpasswd-kb`，用 `openssl passwd -apr1` 生成，零额外依赖）。
 - 认证放 nginx 的理由：应用零认证代码、零会话漏洞面、密码变更不动代码；代价是不能做逐条权限（单人无需）。
 
 ### 8.2 进程管理
@@ -398,7 +398,7 @@ systemd unit `kb.service`：`Restart=always`、`MemoryMax=150M`、`NoNewPrivileg
 
 | 里程碑 | 交付 | 验收（命令级） |
 |---|---|---|
-| M0 环境就绪 | git 仓库、目录骨架、nginx kb.conf（先 404 占位）、systemd unit、备份 cron | `curl -su kb:*** https://203.0.113.10:8443/ -o /dev/null -w %{http_code}` → 200/404 而非 401/502 |
+| M0 环境就绪 | git 仓库、目录骨架、nginx kb.conf（先 404 占位）、systemd unit、备份 cron | `curl -su kb:*** https://47.108.171.0:8443/ -o /dev/null -w %{http_code}` → 200/404 而非 401/502 |
 | M1 记录闭环 | 新建/编辑/保存/时间线/过滤 | 手工记 3 条不同类型条目；`git -C /srv/kb-vault status` 干净；重启后仍在 |
 | M2 摄取闭环 | 粘贴入口 + 格式判定 + HTML→MD + 微信提取 + 图片本地化 + 6 项自检 | 粘一篇真实公众号正文：无残留标签、图片全部落地且断网可看、自检全绿；错误样例进 `_quarantine/` 且页面说明原因 |
 | M3 检索闭环 | FTS5 索引 + facet 过滤 + reindex | 1000 条压测脚本：P95 ≤ 200ms；删索引后重建结果一致 |

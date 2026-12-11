@@ -1,8 +1,15 @@
-"""POST /api/ai/ask：检索增强问答（无引用即拒答）。"""
+"""POST /api/ai/ask：检索增强问答（无引用即拒答）。
 
+v19：长会话保留最近轮次、引用绑定源笔记版本、证据不足时索取缺失信息。
+"""
+
+import hashlib
 import json
+import os
+import re
+import time
 
-from . import client, redact
+from . import client, redact, session
 
 MAX_EVIDENCE = 6000
 DEFAULT_TOP_K = 8
@@ -34,6 +41,8 @@ MODE_PROMPTS = {
         "「目的：」「判断：」各自独立成行并以这两个词开头；"
         "只读优先，写操作在命令行后标注「需确认」。"
         "长度约束：最多 3 步，每步命令不超过 2 条，判断只写一句。"
+        "改判约束：若本轮证据与本会话此前结论冲突，answer 第一行必须写「修正判断：<新结论>」，"
+        "第二段必须写「依据：<本轮证据 id + 原话>」；没有新证据不许改判。"
     ),
     "command": (
         "作答取向：先给一个 ``` 围栏命令块（可多行），随后逐条说明参数（每行「- 参数：作用」），"
@@ -58,6 +67,11 @@ DEFAULT_MAX_TOKENS = 512
 
 
 PER_ENTRY_CHARS = 1200
+VERSION_HEX = 16
+MAX_HISTORY_TURNS = 3
+HISTORY_ANSWER_CHARS = 600
+MAX_HISTORY_CHARS = 2000
+MAX_MISSING = 3
 
 
 def _terms(question):
@@ -116,22 +130,26 @@ def _evidence(root, hits, question):
     total = 0
     for hit in hits:
         text = ""
+        title = hit.get("title") or ""
+        path = None
         try:
             path = store.find_path(root, hit["id"])
-            _meta, body = store.read_entry(path)
+            meta, body = store.read_entry(path)
             text = _relevant_chunk(body, terms)
+            title = meta.get("title") or title
         except Exception:
             text = ""
         if not text:
             text = (hit.get("snippet") or "").replace("<mark>", "").replace("</mark>", "")[:600]
-        block = "- id: %s\n  标题: %s\n  正文摘录: %s" % (
-            hit["id"], hit["title"] or "", text)
+        version, mtime, _alive = _fingerprint(path)
+        block = "- id: %s\n  标题: %s\n  正文摘录: %s" % (hit["id"], title, text)
         if total + len(block) > MAX_EVIDENCE:
             break
         blocks.append(block)
         total += len(block)
         # 前端要能把「答案」与「证据原文」并排看：这里把真正发给模型的摘录原样带回去
-        passages.append({"id": hit["id"], "title": hit.get("title") or "", "text": text})
+        passages.append({"id": hit["id"], "title": title, "text": text,
+                         "version": version, "mtime": mtime})
     return "\n".join(blocks), passages
 
 
@@ -153,6 +171,142 @@ def _normalize_cites(raw, allowed_ids):
             cite["seq"] = seq
         cites.append(cite)
     return cites
+
+
+# ------------------------------------------------------- 版本绑定与有效性（v19 §3）
+
+def _fingerprint(path):
+    """源笔记磁盘原文的 sha256 前 16 位 + mtime；读不到就是（空, 0, False）。"""
+    if not path:
+        return "", 0, False
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(65536), b""):
+                digest.update(chunk)
+        mtime = int(os.path.getmtime(path))
+    except OSError:
+        return "", 0, False
+    return digest.hexdigest()[:VERSION_HEX], mtime, True
+
+
+def _binding(root, entry_id, title=""):
+    """把条目绑定到「此刻的源笔记版本」：alive=False 表示已删除或不可读。"""
+    from server import store
+
+    path = store.find_path(root, entry_id)
+    if not path:
+        return {"id": entry_id, "title": title or "", "version": "", "mtime": 0,
+                "alive": False}
+    try:
+        meta, _body = store.read_entry(path)
+    except Exception:
+        meta = {}
+    version, mtime, alive = _fingerprint(path)
+    return {"id": entry_id, "title": meta.get("title") or title or "",
+            "version": version, "mtime": mtime, "alive": alive}
+
+
+def _bind_cites(root, cites):
+    """生成答案后逐条校验：源笔记不在了就从 cites 摘掉并计数。"""
+    kept, invalid = [], 0
+    for cite in cites:
+        bound = _binding(root, cite["id"])
+        if not bound["alive"]:
+            invalid += 1
+            continue
+        if isinstance(cite.get("seq"), int):
+            bound["seq"] = cite["seq"]
+        kept.append(bound)
+    return kept, invalid
+
+
+def _sources(root, hits):
+    """候选来源也带版本戳，前端才说得出「依据哪个版本」。"""
+    out = []
+    for hit in hits:
+        bound = _binding(root, hit["id"], hit.get("title") or "")
+        out.append({"id": hit["id"], "title": bound["title"],
+                    "version": bound["version"], "mtime": bound["mtime"]})
+    return out
+
+
+# --------------------------------------------------------- 会话上文（v19 §2）
+
+def _session_id(payload):
+    value = (payload or {}).get("session_id")
+    if isinstance(value, str) and session.valid_id(value.strip()):
+        return value.strip()
+    return ""
+
+
+def _history_texts(history):
+    """最近 3 轮压成上文块：问题 + 上轮 answer 前 600 字 + 上轮条目 id。
+
+    总字数上限 2000：从最新往回装，装不下的最旧轮次直接丢。
+    """
+    turns = list((history or {}).get("turns") or [])[-MAX_HISTORY_TURNS:]
+    picked, used = [], 0
+    for item in reversed(turns):
+        ids = [str(i) for i in (item.get("ids") or []) if isinstance(i, str)]
+        text = "上文问题：%s\n上文结论：%s\n上文条目：%s" % (
+            str(item.get("q") or "")[:200],
+            str(item.get("answer") or "")[:HISTORY_ANSWER_CHARS] or "（未作答）",
+            ", ".join(ids) or "（无）")
+        if used + len(text) > MAX_HISTORY_CHARS and picked:
+            break
+        picked.append(text)
+        used += len(text)
+    picked.reverse()
+    return picked, len(picked)
+
+
+def _record(root, sid, turn_no, history_turns, question, body):
+    """把本轮写进会话文件并回填会话字段；状态目录不可写也不拖垮回答。"""
+    turn = {
+        "q": question,
+        "answer": str(body.get("answer") or ""),
+        "cites": [{"id": cite["id"], "title": cite.get("title") or "",
+                   "version": cite.get("version") or "", "mtime": cite.get("mtime") or 0}
+                  for cite in (body.get("cites") or []) if isinstance(cite, dict)],
+        "ids": [cite["id"] for cite in (body.get("cites") or []) if isinstance(cite, dict)],
+        "missing": list(body.get("missing") or []),
+        "at": int(time.time()),
+    }
+    try:
+        sid = session.append(root, sid, turn)
+    except OSError:
+        pass
+    body["session_id"] = sid
+    body["turn"] = turn_no
+    body["history_turns"] = history_turns
+    return 200, body
+
+
+# ------------------------------------------------------- 缺失信息（v19 §4）
+
+SLOT_PATTERNS = (
+    ("component", re.compile(r"[A-Za-z][A-Za-z0-9_.\-]{2,}"),
+     "缺少涉及的组件名或服务名（如 jenkins、nginx、mysql）"),
+    ("error", re.compile(r"报错|错误|异常|失败|超时|error|Error|ERROR|exit\s*code|"
+                         r"traceback|5\d\d|日志"),
+     "缺少具体报错文本或错误码"),
+    ("time", re.compile(r"\d{1,2}[:：]\d{2}|\d{4}-\d{1,2}-\d{1,2}|\d+\s*(分钟|小时|天)前|"
+                        r"今天|昨天|前天|刚才|刚刚|上午|下午|晚上|凌晨|最近|上周|今早"),
+     "缺少故障发生时间（大致时间点或时间范围）"),
+    ("env", re.compile(r"生产|测试|预发|灰度|环境|主机|机器|容器|docker|k8s|kubernetes|"
+                       r"集群|pod|节点|线上|内网|外网"),
+     "缺少运行环境（主机/容器/集群）"),
+)
+
+
+def _missing(question):
+    """按问题缺的槽位规则化给出 1–3 条缺失信息（不额外调模型）。"""
+    text = str(question or "")
+    missing = [hint for _name, pattern, hint in SLOT_PATTERNS if not pattern.search(text)]
+    if not missing:
+        missing.append("缺少能与检索结果对应的具体线索（条目 id 或原文片段）")
+    return missing[:MAX_MISSING]
 
 
 def _mode(payload):
@@ -185,6 +339,12 @@ def handle(root, payload):
         top_k = DEFAULT_TOP_K
     top_k = max(1, min(MAX_TOP_K, top_k))
 
+    sid_in = _session_id(payload)
+    history = session.load(root, sid_in) if sid_in else None
+    sid = sid_in if history else session.new_id()
+    turn_no = int(history["turn"]) + 1 if history else 1
+    history_texts, history_turns = _history_texts(history)
+
     from search import search as do_search
 
     status, found = do_search(root, question, None, top_k)
@@ -192,9 +352,11 @@ def handle(root, payload):
         return status, found
     hits = found.get("results") or []
     if not hits:
-        return 200, {"answer": "", "cites": [], "refused": True,
-                     "reason": "没有检索到相关条目", "passages": [], "mode": mode,
-                     "sent_chars": 0, "redacted": 0}
+        return _record(root, sid, turn_no, history_turns, question, {
+            "answer": "", "cites": [], "refused": True,
+            "reason": "没有检索到相关条目", "passages": [], "mode": mode,
+            "sent_chars": 0, "redacted": 0, "missing": _missing(question),
+            "invalid_cites": 0})
 
     if client.budget_exceeded(root):
         client.record_usage(root, "ask", 0, counted=False, ok=False)
@@ -204,11 +366,11 @@ def handle(root, payload):
     mapping = {}
     stats = {"redacted": 0}
     evidence, passages = _evidence(root, hits, question)
-    messages = [
-        {"role": "system", "content": _system_prompt(mode)},
-        {"role": "user", "content": redact.redact_text(
-            "问题: " + question + "\n证据:\n" + evidence, mapping, stats)},
-    ]
+    messages = [{"role": "system", "content": _system_prompt(mode)}]
+    messages.extend({"role": "system", "content": redact.redact_text(text, mapping, stats)}
+                    for text in history_texts)
+    messages.append({"role": "user", "content": redact.redact_text(
+        "问题: " + question + "\n证据:\n" + evidence, mapping, stats)})
     max_tokens = MODE_MAX_TOKENS.get(mode) or DEFAULT_MAX_TOKENS
     sent_chars = redact.message_chars(messages)  # 实际送出字数（脱敏后）
     try:
@@ -227,20 +389,34 @@ def handle(root, payload):
                       % max_tokens)
         else:
             reason = "模型响应不可解析: %s" % exc
-        return 200, {"answer": "", "cites": [], "refused": True,
-                     "reason": reason,
-                     "sent_chars": sent_chars, "redacted": stats["redacted"]}
+        return _record(root, sid, turn_no, history_turns, question, {
+            "answer": "", "cites": [], "refused": True, "reason": reason,
+            "sent_chars": sent_chars, "redacted": stats["redacted"],
+            "missing": _missing(question), "invalid_cites": 0})
 
     allowed = {hit["id"] for hit in hits}
     cites = _normalize_cites(parsed.get("cites"), allowed)
     answer = str(parsed.get("answer") or "").strip()
     if not cites or not answer:
-        sources = [{"id": h["id"], "title": h.get("title") or ""} for h in hits]
-        return 200, {"answer": "", "cites": [], "refused": True,
-                     "reason": "答案没有引用证据，已拒答", "sources": sources,
-                     "passages": passages, "mode": mode,
-                     "sent_chars": sent_chars, "redacted": stats["redacted"]}
-    sources = [{"id": h["id"], "title": h.get("title") or ""} for h in hits]
-    return 200, {"answer": answer, "cites": cites, "refused": False, "sources": sources,
-                 "passages": passages, "mode": mode,
-                 "sent_chars": sent_chars, "redacted": stats["redacted"]}
+        return _record(root, sid, turn_no, history_turns, question, {
+            "answer": "", "cites": [], "refused": True,
+            "reason": "答案没有引用证据，已拒答", "sources": _sources(root, hits),
+            "passages": passages, "mode": mode,
+            "sent_chars": sent_chars, "redacted": stats["redacted"],
+            "missing": _missing(question), "invalid_cites": 0})
+
+    # 引用必须指向「此刻仍在」的源笔记版本：已删除的条目不能继续当依据
+    kept, invalid = _bind_cites(root, cites)
+    if not kept:
+        return _record(root, sid, turn_no, history_turns, question, {
+            "answer": "", "cites": [], "refused": True,
+            "reason": "引用的源笔记已删除", "invalid_cites": invalid,
+            "sources": _sources(root, hits), "passages": passages, "mode": mode,
+            "sent_chars": sent_chars, "redacted": stats["redacted"],
+            "missing": _missing(question)})
+
+    return _record(root, sid, turn_no, history_turns, question, {
+        "answer": answer, "cites": kept, "refused": False,
+        "sources": _sources(root, hits), "passages": passages, "mode": mode,
+        "sent_chars": sent_chars, "redacted": stats["redacted"],
+        "missing": [], "invalid_cites": invalid})

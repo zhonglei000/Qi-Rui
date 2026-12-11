@@ -4,7 +4,7 @@
 
 ## 0. 运行环境（已核实，不要假设）
 - 开发机（当前）：Rocky 9.4，node 24 可用（仅用于语法检查），python3.9。
-- 部署目标：阿里云跳板机 `jumpbox`（203.0.113.10），Rocky 9.7，2 vCPU，**1608MB 内存**，无 node，python 3.9 + sqlite 3.34（FTS5 可用），nginx 已占 80/81/443/8080/28080/29999，8443 空闲。
+- 部署目标：阿里云跳板机 `jumpbox`（47.108.171.0），Rocky 9.7，2 vCPU，**1608MB 内存**，无 node，python 3.9 + sqlite 3.34（FTS5 可用），nginx 已占 80/81/443/8080/28080/29999，8443 空闲。
 - **硬约束：Python 3.9 标准库，零第三方依赖，零构建，零 npm。**
 
 ## 1. 目录布局（开发机 `/root/date/kb-app/`）
@@ -90,10 +90,10 @@ related: []
 | 方法 | 路径 | 请求 | 响应 |
 |---|---|---|---|
 | GET | `/api/health` | – | `{ok:true,rss_mb:number,vault:string,count:number,version:"0.1"}` |
-| GET | `/api/entries?limit=50&type=&tag=&q=` | – | `{entries:[{id,type,title,date,status,systems:[],tags:[],excerpt,mtime}]}`（按 date 倒序） |
-| GET | `/api/entry/<id>` | – | `{id,meta:{...全部 front-matter...},body:string}`，不存在→404 |
+| GET | `/api/entries?limit=50&type=&tag=&q=`（分页见 §4.21：`page`/`page_size`） | – | 旧行为 `{entries:[{id,type,title,date,status,systems:[],tags:[],excerpt,mtime}]}`（按 date 倒序）；分页附加 `total/page/page_size/has_more/body_reads` |
+| GET | `/api/entry/<id>` | – | `{id,mtime:int,meta:{...全部 front-matter...},body:string,review:{pending,reason,verified_at,verify_env,verify_version}}`，不存在→404；顶层 mtime 为服务端文件 mtime（秒），供冲突检测的 base_mtime 使用 |
 | POST | `/api/entry` | `{type,title,body,meta?}` | `{id}`；缺必填→400 `{error:"...",field:"title"}` |
-| PUT | `/api/entry/<id>` | `{meta?,body?}` | `{ok:true,id}` |
+| PUT | `/api/entry/<id>` | `{meta?,body?,base_mtime?}` | `{ok:true,id}`；`base_mtime` 失配→409 `{error,detail,server_mtime,field}`（§4.21） |
 | POST | `/api/parse` | `{text:string}` | `{session:{...},review:{...}}`（**不落库**） |
 | POST | `/api/import` | `{session:object, title?:string, impact?:string, systems?:[]}` | `{id}`（落为 incident，type=incident, status=closed） |
 | POST | `/api/upload` | 原始二进制（图片） | `{path:"99-attachments/2026/11/<sha>.png"}`（初稿可选实现） |
@@ -248,7 +248,7 @@ POST /api/wechat/ingest          # 供浏览器书签跨域调用，豁免 basic
   → 422 {"error":..., "detail":..., "hint":...}   （与 preview 同一套失败分类）
 
 GET /api/wechat/bookmarklet-info   # 普通接口，受 basic auth 保护；只给登录用户看书签代码用
-  → 200 {"base_url":"https://203.0.113.10:8443", "token":"..."}
+  → 200 {"base_url":"https://47.108.171.0:8443", "token":"..."}
 ```
 
 安全约束：
@@ -562,3 +562,184 @@ GET /api/wechat/bookmarklet-info
 - **未配置 token 不再返回 503**：前端每次页面加载都会调它，503 会在控制台刷一条红条；改为 200 + `configured:false`，前端静默降级为「复制正文」书签；
 - 未配置分支只回 `configured`/`reason`/`hint`，不含任何 token 材料；反代头 / `X-KB-Token` 两道闸门保持不变；
 - 已配置时载荷只**新增** `configured:true`，`base_url`、`token` 字段名与取值不变。
+
+## 4.19 Runbook 验证闭环（v19 · BE-1）
+
+### front-matter 扁平字段（§3.1 扩展）
+`KNOWN_ORDER` 末尾追加五个扁平字段，只对 Runbook 有意义，其他类型留空不写：
+
+| 字段 | 形态 | 含义 |
+| --- | --- | --- |
+| `verify_at` | 字符串 `"%Y-%m-%d %H:%M"`（本地时间） | 最近一次验证通过的时刻 |
+| `verify_body_hash` | 16 位 hex | 验证时正文原始字节的 `sha256` 前 16 位 |
+| `verify_env` | 字符串 | 验证时的适用环境 |
+| `verify_version` | 字符串（≤40 字） | 验证时的适用版本 |
+| `verify_evidence` | 列表，每项一行字符串 | 验证证据，形如 `"2026-12-10 21:00 手动执行 systemctl restart etcd 成功"` |
+
+`verify_evidence` **不进** `LIST_FIELDS`（避免 create/PUT 给每条目注入空的 `verify_evidence: []` 噪声），读取一律用 `as_list`。
+
+### 验证入口
+
+```
+POST /api/entry/<id>/verify  {"env":"prod","version":"1.4","evidence":["…"]}
+  → 200 {"entry": <summarize 结果>}          // status 置为 verified 并写全部 verify_* 字段
+  → 400 {"error":"未知 env","detail":"允许: prod, staging, lab, any","field":"env"}
+  → 400 {"error":"版本号过长","detail":"最长 40 字","field":"version"}
+  → 400 {"error":"证据过多","detail":"最多 20 条","field":"evidence"}
+  → 400 {"error":"证据过长","detail":"每条最多 200 字","field":"evidence"}
+  → 400 {"error":"仅 Runbook 支持验证","detail":""}       // 条目 type != runbook
+  → 404 {"error":"条目不存在","detail":"<id>"}
+  → 405 任何非 POST 方法（GET/HEAD 亦 405）；无会话 cookie → 401
+```
+
+规则：
+- `env` 必须在 `ENV_VALUES = ("prod","staging","lab","any")` 内；`version` ≤ 40 字；`evidence` ≤ 20 条且每条 ≤ 200 字；三者皆可缺省（缺省写空串/空列表）；
+- 写盘前用 `snapshot_history` 存一份历史（同一次写入只产生一份历史，验证本身不再额外快照）；
+- 写入的是「正文原始字节」的 hash：正文只改一个空格也会失配。
+
+### 待复核（派生值，不写盘）
+
+```
+pending = type=="runbook" and status=="verified"
+          and (verify_body_hash != sha256(body)[:16]
+               or (env 非空 and verify_env != env)
+               or (version 非空 and verify_version != version))
+```
+
+- `env` / `version` **只在条目自己声明了该字段时**参与比较（`""` 表示「环境/版本通吃」，否则刚验证完就会误报）；
+- `summarize()` 增 `verify_at` / `verify_body_hash` / `verify_env` / `verify_version` / `verify_evidence` / `review_pending`(bool) / `review_reason`（`"正文已修改"` | `"适用环境变化"` | `"适用版本变化"` | `""`，按此优先级取第一条命中）；
+- 只改标题/标签/其他 meta 时 `verify_*` 不变，`review_pending` 保持 `false`；
+- 历史数据：v19 之前手工标成 `verified`、从没走过验证入口的 Runbook 没有 `verify_body_hash`，按派生判据会一律进入待复核（`reason="正文已修改"`），重新验证一次即转正常。
+
+### PUT 闸门（§3.1 修订）
+
+```
+PUT /api/entry/<id>  {"meta":{"status":"verified"}}
+  → 400 {"error":"请通过验证入口标记","detail":"POST /api/entry/<id>/verify","field":"status"}
+```
+
+- 触发条件：条目 `type=="runbook"`、合并后 `status=="verified"`、请求的 `meta` **显式携带** `status`、且 `verify_body_hash` 与当前正文 hash 不符；不落盘、mtime 与 md5 均不变；
+- 请求不携带 `status` 时不受闸门影响：已验证的 Runbook 仍可正常保存正文/标题/标签（这正是进入「正文已修改」待复核态的唯一途径）；`status` 置为 `draft`/`deprecated`/`""` 同样不受影响。
+
+### 体检接口（§4.17 扩展）
+
+```
+GET /api/audit
+  → 200 {untagged, deadlinks, duplicates, stale, expiring, pending_review,
+         stats:{total,untagged,deadlinks,duplicates,stale,expiring,pending_review}, truncated?}
+```
+
+- `pending_review`：`{id,title,folder,verify_at,reason}`，`reason` 取自上面的 `review_reason`（非空才入列），上限 `AUDIT_LIMIT=200`；
+- `stats` 由六键扩为七键，第七键 `pending_review = len(payload["pending_review"])`（截断后长度，与 §4.17 其余键同口径）；原六键键名与语义不变。
+
+## 4.20 故障—问题—变更关联链（v19 · BE-1）
+
+### 字段
+- `relations`：front-matter 列表字段，进 `LIST_FIELDS`（与 `related` 同样在 create/PUT 时归一为列表，缺省 `[]`）；元素是 `"type:id"` 字符串，`type` ∈ `incident|problem|change|runbook|guide|system`；
+- 写入侧无需新接口：走现有 `PUT /api/entry/<id>`（`{"meta":{"relations":["problem:…","runbook:…"]}}`）；`as_list` 已能接住列表与逗号分隔字符串。
+
+### 链路查询
+
+```
+GET /api/entry/<id>/chain
+  → 200 {"id", "chain":[{"type","id","title","status","exists","verified"}],
+         "broken":["problem:xxx"], "scanned": n, "degraded": true?}
+  → 404 条目不存在；405 非 GET/HEAD；无会话 cookie → 401
+```
+
+规则：
+- 链路 = 该条目的**出边**（自身 `relations`，保持书写顺序，**出边在前**）+ **入边**（全库扫描 `relations` 反查指向本条目者，按扫描顺序追加）；
+- 目标解析失败或条目不存在：节点仍占位（`exists:false`，`title`/`status` 为 `""`，`verified:false`），并把原始 `"type:id"` 串按顺序放进 `broken`；`type` 不在允许集合、缺 `id`、写成 `"problem"` 这类坏串同样进 `broken`；
+- `verified`：目标条目 `type=="runbook" and status=="verified"` 才为 `true`（不代表复核未过期，待复核请用 §4.19 的 `review_pending`）；
+- 全库扫描上限 `RELATION_SCAN_LIMIT=500`，超限置 `degraded:true`（入边可能不全，出边不受影响），`scanned` 为实际扫描条目数。
+
+### 组件页聚合（§4.16 扩展）
+
+```
+GET /api/entry/<id>/aggregate
+  → 200 {component, total, groups, chain:{incident, problem, change, runbook}}
+```
+
+- `chain` 的四项与上面同一条目的 `/chain` 结果按类型计数完全一致（出边 + 入边，仅统计这四种类型；`guide`/`system` 等其他类型只出现在 `/chain` 里，不计数）；
+- 原有 `component` / `total` / `groups` 键名与语义不变。
+
+## 4.21 编辑与列表完善（v19 · BE-3）
+
+### 保存冲突（草稿保护）
+- `PUT /api/entry/<id>` 接受顶层 `base_mtime`（整数秒，取自列表项 `mtime`）；
+- 提供且 `int(os.path.getmtime(path)) != base_mtime` → 409：
+  `{"error":"条目已被外部修改","detail":"服务器上的版本比你打开时新","server_mtime":<int>,"field":"base_mtime"}`，不写盘；
+- 不提供 `base_mtime` 时行为与旧版完全一致；
+- `GET /api/entry/<id>` 顶层返回 `mtime`（整数秒，`int(os.path.getmtime(path))`），供前端在打开编辑时记录基线；404/422 分支不返回该键。
+
+### 标题修改只重写 front-matter
+- 请求体不含 `body`，且 meta 补丁不含 `type`/`date`（`folder` 允许，虚拟目录不换路径）时走 `store.write_meta_only(path, meta)`：
+  二进制读出原文件，切出 `---\n … ---\n` 头与正文原始字节，头用 `serialize_header` 重渲染，正文原样写回；
+- 正文含 `\r\n` 时，改标题后正文字节、md5 与 `\r\n` 计数均不变；
+- 请求体含 `body` 时保持整篇重写。
+
+### 列表分页 + 按需读正文
+```
+GET /api/entries?page=1&page_size=50&type=&tag=&q=&folder=
+  → 200 {"entries":[…],"total":n,"page":n,"page_size":n,"has_more":bool,"body_reads":n}
+```
+- 带 `page` 或 `page_size` 才进入分页；`page` 1 起（默认 1），`page_size` 默认 50、上限 200；
+- 先 `store.read_meta(path)`（只读到第二个 `---` 行，最多 64KB）做筛选与计数，再只给当页条目 `read_entry` 生成 excerpt/chars/review 字段；
+- `body_reads` = 本次真正读取正文的篇数；`q` 需要 excerpt，带 `q` 时退回逐篇读正文，`body_reads` 如实上报全量读取篇数；
+- `total` 是筛选后的真实总数（无扫描上限，不截断），因此不需要 `degraded`；
+- 不带 `page`/`page_size` 时保持旧行为：`{"entries":[…]}`，受 `limit` 限制。
+
+### 阅读页复核状态
+```
+GET /api/entry/<id>
+  → 200 {"id","meta","body","review":{"pending":bool,"reason":str,
+         "verified_at":str,"verify_env":str,"verify_version":str}}
+```
+- `pending`/`reason` 直接复用 `store_listing.verify_reason(meta, body)`；`verified_at` 取自 `meta.verify_at`；
+- 列表投影与 `summarize()` 的现有键不变。
+
+## 4.22 方法别名的请求体（v19 · BE-4）
+
+### POST /api/entries（§4 路由表补充）
+
+```
+POST /api/entries  {"type":"runbook","title":"…","body":"…","folder":"ops"}
+  → 201 {"id":"<id>","folder":"<folder>"}
+```
+- 与 `POST /api/entry` 走同一个 `api.create_entry`：必填字段（`type` / `title`）、400 校验、`folder` 语义、落盘路径、索引刷新完全一致，响应只有 `id` 与 `folder` 两个键；
+- 鉴权与 `/api/entry` 一致：无会话 cookie → 401 `{"error":"未登录"}`；
+- `GET` / `HEAD` `/api/entries` 行为不变（§4.21 分页与 `{entries}` 单键返回都保留）。
+
+### 拒绝响应先读掉请求体（keep-alive 连接不被残留 body 污染）
+
+- 缺陷（实测）：`POST /api/entries` 返回 405 时没有读取请求体，JSON 残留在 keep-alive 连接里，下一条请求被解析成 `{json}POST` → `HTTP 501 Unsupported method ('{json}POST')`；
+- 修复：在 HTTP 层，凡「读完请求体之前就拒绝」的响应（401 未登录 / 404 接口不存在 / 405 方法不允许）发出前，若请求带 `Content-Length`（或 `Transfer-Encoding: chunked`）且尚未读过 body，先把 body 读完丢弃；
+- 上限与 `_read_body` 同源（`MAX_BODY_BYTES` = 16MB）；声明长度（或 chunked 累计）超上限时**不再读取**，先 `close_connection = True` 再发响应——残留字节宁可断连也不读掉一半；`413 请求体过大` 同样先断连再响应；
+- 因此 `POST /api/nope`（带 body，404）与 `POST /api/search`（带 body，405）之后，同一连接上的下一条请求仍正常解析；
+- 「是否已读 body」是**请求级**标记：keep-alive 连接复用同一个 handler 实例，`Handler.parse_request` 在每个请求解析前把它复位。否则上一个请求（例如登录）读过的 body 会让拒绝响应误判「已读」而跳过丢弃，实测下一条请求被解析成 `{"q": "x"}GET /api/health HTTP/1.1` → `400 Bad request syntax`；
+- `Handler.timeout = 30`：声明了 `Content-Length` 却不发 body 的半截请求不会无限期占住 worker 线程。
+- 既有状态码与响应体不变：200/201/400/401/404/409 的判定与载荷一字未改，改变的只是连接可复用性。
+
+## 4.23 AI 会话与引用可信度（v19 · BE-2）
+
+### POST /api/ai/ask（会话化）
+
+```
+POST /api/ai/ask  {"q":"…","mode":"qa|diagnose|command|runbook","session_id":"<16hex>","top_k":N}
+  → 200 {"answer":"…","cites":[{"id","title","version","mtime","alive","seq"}],
+         "refused":false,"reason":"","missing":[],"invalid_cites":0,
+         "session_id":"<16hex>","turn":N,"history_turns":K,"sent_chars":N,"redacted":N}
+```
+
+- `session_id` 可省略：省略时服务端新建会话并在响应里回填；传入非法值（非 16 位小写 hex）按新建处理，不会 500，也挡路径穿越。
+- `turn` 是会话**累计**轮次（本地裁剪不会让它回退）；`history_turns` 是本轮实际带入的上文轮数。
+- 上文只带最近 3 轮、答案截断 600 字、总长 ≤2000 字；会话文件保留最近 6 轮（`MAX_TURNS=6`）。
+- 会话落 `<KB_STATE_DIR>/ai-sessions/<sid>.json`（缺省 `/var/lib/kb`），**不写进 vault**；写入走同目录临时文件 + `os.replace`。
+- 引用 `cites[].version` = 源笔记正文 sha256 前 16 位，`alive` 表示该笔记当前仍存在；源笔记已删除的引用不进 `cites`，`invalid_cites` 计数 +1，并在 `reason` 说明（`"引用的源笔记已删除"`）。
+- `missing` 是「还缺哪些信息」的规则化提示（最多 3 条），证据不足时非空；`mode=diagnose` 的回答需给出「修正判断」与「依据（本轮证据 id + 原话）」两段。
+- `refused=true` 的分支与既有 `sent_chars` / `redacted` / `/etc/kb/ai.disabled` → 503 的开关语义不变。
+
+### 前端会话（v19 · FE-3）
+
+- 面板保存最近一次 `session_id`（localStorage），刷新后续用；「新会话」清空 `session_id` 与对话区。
+- 回答上方显示「第 N 轮 · 参考 K 轮上文」，引用显示标题 + `version` 前 8 位并可跳转 `#/entry/<id>`；`invalid_cites>0` 与 `missing` 各渲染一行提示。

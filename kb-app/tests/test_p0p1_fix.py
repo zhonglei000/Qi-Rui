@@ -143,7 +143,8 @@ class TestAuditExpiringStat(Base):
         status, payload = api.audit_report(self.root)
         self.assertEqual(status, 200)
         self.assertEqual(sorted(payload["stats"]),
-                         ["deadlinks", "duplicates", "expiring", "stale", "total", "untagged"])
+                         ["deadlinks", "duplicates", "expiring", "pending_review",
+                          "stale", "total", "untagged"])
         self.assertEqual(payload["stats"]["expiring"], len(payload["expiring"]))
         self.assertEqual(payload["stats"]["expiring"], 1)
 

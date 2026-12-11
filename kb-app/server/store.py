@@ -38,11 +38,16 @@ KNOWN_ORDER = (
     "impact", "systems", "tags", "folder", "related",
     "risk", "readonly", "env", "expires", "severity", "signature",
     "command", "component",
+    "relations", "verify_at", "verify_body_hash", "verify_env", "verify_version",
+    "verify_evidence",
 )
 REQUIRED_FIELDS = ("id", "type", "title", "date", "updated")
-LIST_FIELDS = ("systems", "tags", "related")
+LIST_FIELDS = ("systems", "tags", "related", "relations")
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+
+# 列表分页只读 front-matter：头部扫描上限（契约 §4.21）
+META_READ_LIMIT = 64 * 1024
 
 # 虚拟文件夹（docs/folders-spec.md §1）：只存在于 front-matter，不移动文件。
 FOLDER_SEGMENT_MAX = 40
@@ -243,6 +248,11 @@ def render_document(meta, body):
     return "---\n" + serialize_header(meta) + "---\n" + (body or "")
 
 
+def body_hash(body):
+    """正文字节指纹（契约 §4.19）：sha256(原始字节) 前 16 位 hex。"""
+    return hashlib.sha256((body or "").encode("utf-8")).hexdigest()[:16]
+
+
 
 # ------------------------------------------------------------ 原子落盘
 
@@ -288,6 +298,73 @@ def read_entry(path):
         if not isinstance(value, list):
             raise StoreError("字段 %s 必须是字符串数组" % field)
     return meta, body
+
+
+def split_header_bytes(data):
+    """二进制切分 front-matter：返回 (header_bytes, body_bytes)。
+
+    body_bytes 是原文件里第二个 --- 行之后的原始字节，不做任何换行转换；
+    头部只扫到闭合分隔符，因此大文件不会为了读 meta 而读正文。
+    """
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    if data.startswith(b"---\r\n"):
+        first = 5
+    elif data.startswith(b"---\n"):
+        first = 4
+    elif data == b"---":
+        raise StoreError("front-matter 未闭合")
+    else:
+        raise StoreError("文件不以 front-matter 开头")
+    pos = first
+    while pos <= len(data):
+        nl = data.find(b"\n", pos)
+        if nl < 0:
+            line, nxt = data[pos:], len(data)
+        else:
+            line, nxt = data[pos:nl], nl + 1
+        if line.strip() == b"---":
+            return data[first:pos], data[nxt:]
+        if nxt == pos:
+            break
+        pos = nxt
+    raise StoreError("front-matter 未闭合")
+
+
+def read_meta(path, limit=META_READ_LIMIT):
+    """只读 front-matter（最多 limit 字节），供列表先筛选再读正文（契约 §4.21）。
+
+    头部未在 limit 内闭合按解析失败处理；正文一字不读。
+    """
+    with open(path, "rb") as handle:
+        data = handle.read(limit)
+    header, _body = split_header_bytes(data)
+    try:
+        text = header.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise StoreError("front-matter 不是合法 UTF-8: %s" % exc)
+    meta = parse_header(text)
+    for field in LIST_FIELDS:
+        value = meta.get(field, [])
+        if not isinstance(value, list):
+            raise StoreError("字段 %s 必须是字符串数组" % field)
+    return meta
+
+
+def write_meta_only(path, meta, root=None, entry_id=None):
+    """只重写 front-matter：正文原始字节原样写回（含 CRLF，契约 §4.21）。
+
+    头部复用 serialize_header；正文不经文本换行转换，因此 md5 与 \r\n 计数不变。
+    root/entry_id 给定时与 write_entry 一致：覆盖前先做历史快照（契约 §4.11）。
+    """
+    with open(path, "rb") as handle:
+        data = handle.read()
+    _header, body = split_header_bytes(data)
+    if root is not None and entry_id:
+        snapshot_history(root, entry_id, path)
+    head = ("---\n" + serialize_header(meta) + "---\n").encode("utf-8")
+    atomic_write_bytes(path, head + body)
+    return path
 
 
 # ---------------------------------------------------- 虚拟文件夹（folder）
@@ -460,7 +537,7 @@ from .store_links import (BACKLINK_LIMIT, CODE_SPAN_RE, FENCE_RE, SHELL_CHARS, W
                           _entry_index, _strip_code, backlinks, link_targets, outgoing_links,
                           resolve_link)
 from .store_listing import (as_list, body_chars, excerpt, folder_matches, list_entries,
-                            summarize)
+                            list_entries_page, summarize, verify_reason)
 from .store_templates import (BUILTIN_TEMPLATES, TEMPLATE_NAME_RE, ensure_templates,
                               list_templates, read_template, templates_dir, valid_template_name)
 from .store_todos import (CODE_FENCE_RE, TODO_LIMIT, TODO_RE, _todo_lines, extract_todos)

@@ -59,8 +59,37 @@ def _multi_values(value):
     return [str(item).strip().lower() for item in raw if str(item).strip()]
 
 
+REVIEW_BODY = "正文已修改"
+REVIEW_ENV = "适用环境变化"
+REVIEW_VERSION = "适用版本变化"
+
+
+def verify_reason(meta, body):
+    """待复核判据（契约 §4.19）：只用派生值判断，不写盘；"" 表示无需复核。
+
+    status 未被验证过（verify_body_hash 缺省为 ""）时必然与正文 hash 不等，
+    因此同样落入「正文已修改」——即「标了已验证但没走过验证入口」。
+    """
+    meta = meta or {}
+    if str(meta.get("type") or "") != "runbook":
+        return ""
+    if str(meta.get("status") or "") != "verified":
+        return ""
+    if str(meta.get("verify_body_hash") or "") != store.body_hash(body):
+        return REVIEW_BODY
+    # 条目自己没声明适用环境/版本（"": 通吃）时不做比较，否则刚验证完就误报待复核
+    env = str(meta.get("env") or "")
+    if env and str(meta.get("verify_env") or "") != env:
+        return REVIEW_ENV
+    version = str(meta.get("version") or "")
+    if version and str(meta.get("verify_version") or "") != version:
+        return REVIEW_VERSION
+    return ""
+
+
 def summarize(meta, body, path, mtime=None):
     stem = os.path.basename(path)[:-3]
+    reason = verify_reason(meta, body)
     return {
         "id": str(meta.get("id") or stem),
         "type": str(meta.get("type") or ""),
@@ -80,8 +109,85 @@ def summarize(meta, body, path, mtime=None):
         "severity": str(meta.get("severity") or ""),
         "signature": as_list(meta.get("signature")),
         "command": str(meta.get("command") or ""),
+        "verify_at": str(meta.get("verify_at") or ""),
+        "verify_body_hash": str(meta.get("verify_body_hash") or ""),
+        "verify_env": str(meta.get("verify_env") or ""),
+        "verify_version": str(meta.get("verify_version") or ""),
+        "verify_evidence": as_list(meta.get("verify_evidence")),
+        "review_pending": bool(reason),
+        "review_reason": reason,
         "mtime": int(mtime if mtime is not None else os.path.getmtime(path)),
     }
+
+
+def _unparsed_item(path, mtime, exc):
+    """解析失败的投影：契约 §3.2 要求保留占位，不能静默丢弃文件。"""
+    return {
+        "id": os.path.basename(path)[:-3],
+        "type": "",
+        "folder": "",
+        "title": os.path.basename(path)[:-3],
+        "date": "",
+        "status": "",
+        "systems": [],
+        "tags": [],
+        "excerpt": "",
+        "chars": 0,
+        "pinned": False,
+        "risk": "",
+        "readonly": False,
+        "env": "",
+        "expires": "",
+        "severity": "",
+        "signature": [],
+        "command": "",
+        "verify_at": "",
+        "verify_body_hash": "",
+        "verify_env": "",
+        "verify_version": "",
+        "verify_evidence": [],
+        "review_pending": False,
+        "review_reason": "",
+        "mtime": int(mtime),
+        "unparsed": str(exc),
+    }
+
+
+def _meta_item(meta, path, mtime):
+    """只读过 front-matter 的投影：excerpt/chars/review 留待读正文时补。"""
+    item = summarize(meta, "", path, mtime)
+    item["excerpt"] = ""
+    item["chars"] = 0
+    item["review_pending"] = False
+    item["review_reason"] = ""
+    return item
+
+
+def _matches(item, type_, tag, system_name, risk_values, env_values,
+             folder, subtree, needle):
+    """筛选判据（与 list_entries 完全同口径，q 只比 id/title/excerpt/tags/systems）。"""
+    if type_ and item["type"] != type_:
+        return False
+    if tag and tag not in item["tags"]:
+        return False
+    if system_name:
+        names = [name.strip().lower() for name in item["systems"]]
+        if system_name not in names:
+            return False
+    if risk_values and item["risk"].strip().lower() not in risk_values:
+        return False
+    if env_values and item["env"].strip().lower() not in env_values:
+        return False
+    if not folder_matches(item["folder"], folder, subtree):
+        return False
+    if needle:
+        haystack = " ".join([
+            item["id"], item["title"], item["excerpt"],
+            " ".join(item["tags"]), " ".join(item["systems"]),
+        ]).lower()
+        if needle not in haystack:
+            return False
+    return True
 
 
 def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
@@ -93,61 +199,79 @@ def list_entries(root, limit=50, type_=None, tag=None, q=None, folder=None,
     system_name = str(system or "").strip().lower()
     risk_values = _multi_values(risk) if risk is not None else []
     env_values = _multi_values(env) if env is not None else []
+    needle = q.lower() if q else None
     items = []
     for path in store.iter_md_files(root):
         mtime = os.path.getmtime(path)
         try:
             meta, body = store.read_entry(path)
         except (store.StoreError, UnicodeDecodeError, OSError) as exc:
-            # 契约 §3.2：解析失败不得静默丢弃文件
-            items.append({
-                "id": os.path.basename(path)[:-3],
-                "type": "",
-                "folder": "",
-                "title": os.path.basename(path)[:-3],
-                "date": "",
-                "status": "",
-                "systems": [],
-                "tags": [],
-                "excerpt": "",
-                "chars": 0,
-                "pinned": False,
-                "risk": "",
-                "readonly": False,
-                "env": "",
-                "expires": "",
-                "severity": "",
-                "signature": [],
-                "command": "",
-                "mtime": int(mtime),
-                "unparsed": str(exc),
-            })
+            items.append(_unparsed_item(path, mtime, exc))
             continue
         item = summarize(meta, body, path, mtime)
-        if type_ and item["type"] != type_:
+        if not _matches(item, type_, tag, system_name, risk_values, env_values,
+                        folder, subtree, needle):
             continue
-        if tag and tag not in item["tags"]:
-            continue
-        if system_name:
-            names = [name.strip().lower() for name in item["systems"]]
-            if system_name not in names:
-                continue
-        if risk_values and item["risk"].strip().lower() not in risk_values:
-            continue
-        if env_values and item["env"].strip().lower() not in env_values:
-            continue
-        if not folder_matches(item["folder"], folder, subtree):
-            continue
-        if q:
-            needle = q.lower()
-            haystack = " ".join([
-                item["id"], item["title"], item["excerpt"],
-                " ".join(item["tags"]), " ".join(item["systems"]),
-            ]).lower()
-            if needle not in haystack:
-                continue
         items.append(item)
     items.sort(key=lambda e: (e.get("date") or "", e.get("mtime") or 0), reverse=True)
     if limit is not None and limit >= 0:
         items = items[:limit]
     return items
+
+
+def list_entries_page(root, page=1, page_size=50, type_=None, tag=None, q=None,
+                      folder=None, subtree=False, system=None, risk=None, env=None):
+    """先只读 front-matter 筛选/计数，再只给当页读正文（契约 §4.21）。
+
+    q 需要 excerpt 才能匹配，带 q 时退回逐篇读正文；body_reads 如实统计本次
+    成功读取正文的篇数。total 是筛选后的真实总数（无扫描上限，不截断）。
+    """
+    page = max(1, int(page or 1))
+    page_size = max(1, int(page_size or 50))
+    system_name = str(system or "").strip().lower()
+    risk_values = _multi_values(risk) if risk is not None else []
+    env_values = _multi_values(env) if env is not None else []
+    needle = (q or "").strip().lower() or None
+    body_reads = 0
+    rows = []  # (item, path, meta, body)；body 非 None 表示筛选阶段已读过
+    for path in store.iter_md_files(root):
+        mtime = os.path.getmtime(path)
+        try:
+            if needle:
+                meta, body = store.read_entry(path)
+                body_reads += 1
+                item = summarize(meta, body, path, mtime)
+            else:
+                meta = store.read_meta(path)
+                body = None
+                item = _meta_item(meta, path, mtime)
+        except (store.StoreError, UnicodeDecodeError, OSError) as exc:
+            rows.append((_unparsed_item(path, mtime, exc), path, None, None))
+            continue
+        if not _matches(item, type_, tag, system_name, risk_values, env_values,
+                        folder, subtree, needle):
+            continue
+        rows.append((item, path, meta, body))
+    rows.sort(key=lambda row: ((row[0].get("date") or ""), (row[0].get("mtime") or 0)),
+              reverse=True)
+    total = len(rows)
+    start = (page - 1) * page_size
+    page_rows = rows[start:start + page_size]
+    entries = []
+    for item, path, meta, body in page_rows:
+        if body is None and meta is not None:
+            try:
+                meta, body = store.read_entry(path)
+                body_reads += 1
+                item = summarize(meta, body, path, os.path.getmtime(path))
+            except (store.StoreError, UnicodeDecodeError, OSError):
+                pass  # 读正文失败：保留 meta-only 投影，不虚报 body_reads
+        entries.append(item)
+    return {
+        "entries": entries,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "has_more": start + len(entries) < total,
+        "body_reads": body_reads,
+    }

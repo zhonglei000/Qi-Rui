@@ -143,6 +143,11 @@
       <p class="quick-err" id="quick-err" hidden></p>
     </div>
     <div class="list" id="list"></div>
+    <nav class="pager" id="pager" aria-label="列表分页" hidden>
+      <button class="pager-btn" id="pager-prev" type="button">上一页</button>
+      <span class="pager-info" id="pager-info"></span>
+      <button class="pager-btn" id="pager-next" type="button">下一页</button>
+    </nav>
     <div class="comp-view" id="comp-view" hidden aria-label="组件目录">
       <div class="comp-tools"><button class="comp-gen" id="comp-gen" type="button">从标签生成</button></div>
       <div class="comp-grid" id="comp-grid"></div>
@@ -257,6 +262,7 @@
           <div class="meta-row" id="row-risk" hidden><span class="meta-label">风险</span><span class="ell" id="ui-risk"></span></div>
           <div class="meta-row" id="row-env" hidden><span class="meta-label">环境</span><span class="ell" id="ui-env"></span></div>
           <div class="meta-row" id="row-expires" hidden><span class="meta-label">有效期</span><span class="ell" id="ui-expires"></span></div>
+          <div class="meta-row" id="row-verify" hidden><span class="meta-label">复核</span><span class="ell" id="ui-verify"></span></div>
         </div>
         <div class="group">
           <div class="group-title">标签</div>
@@ -269,6 +275,24 @@
         <div class="group">
           <div class="group-title">相关笔记</div>
           <div id="ui-rel"></div>
+        </div>
+        <div class="group" id="ui-group-chain">
+          <div class="group-title chain-head"><span>关联</span><button class="chain-add" id="chain-add" type="button" title="添加关联">＋ 关联</button></div>
+          <div class="chain-body" id="ui-chain"></div>
+          <div class="chain-add-panel" id="chain-add-panel" hidden>
+            <div class="chain-add-head"><span>添加关联</span><button class="chain-add-x" id="chain-add-x" type="button" title="关闭" aria-label="关闭">✕</button></div>
+            <label class="chain-fld"><span>类型</span><select id="chain-type">
+              <option value="incident">故障</option>
+              <option value="problem">问题</option>
+              <option value="change">变更</option>
+              <option value="runbook">Runbook</option>
+              <option value="guide">文档</option>
+              <option value="system">组件</option>
+            </select></label>
+            <label class="chain-fld"><span>关键词</span><input id="chain-q" type="text" autocomplete="off" spellcheck="false" placeholder="标题或 id"></label>
+            <div class="chain-results" id="chain-results"></div>
+            <p class="chain-err" id="chain-err" hidden></p>
+          </div>
         </div>
         <div class="group">
           <div class="group-title">快捷操作</div>
@@ -297,6 +321,7 @@
   <div class="ai-head">
     <span class="ai-head-t">页边批注</span>
     <span class="ai-head-s">据本页提问</span>
+    <button class="ai-new" id="ai-new" type="button" title="开一段新会话">新会话</button>
     <button class="ai-x" id="ai-close" type="button" title="收起 (Esc)" aria-label="收起">✕</button>
   </div>
   <div class="ai-log" id="ai-log"></div>
@@ -619,6 +644,43 @@ https://example.com/article"></textarea>
     </div>
   </div>
 </div>
+<div class="confirm-scrim draft-scrim" id="draft-scrim" hidden>
+  <div class="confirm" role="dialog" aria-modal="true" aria-labelledby="draft-title">
+    <h2 id="draft-title">发现未保存的草稿</h2>
+    <p class="confirm-body" id="draft-note"></p>
+    <div class="confirm-actions">
+      <button class="btn btn-primary" id="draft-prompt-restore" type="button">恢复草稿</button>
+      <button class="btn" id="draft-prompt-diff" type="button">比较差异</button>
+      <button class="btn btn-danger" id="draft-prompt-discard" type="button">丢弃草稿</button>
+    </div>
+  </div>
+</div>
+<div class="confirm-scrim draft-diff-scrim" id="draft-diff-scrim" hidden>
+  <div class="confirm draft-diff-box" role="dialog" aria-modal="true" aria-labelledby="draft-diff-title">
+    <div class="draft-diff-head">
+      <h2 id="draft-diff-title">比较差异</h2>
+      <button class="icon" id="draft-diff-x" type="button" title="关闭">×</button>
+    </div>
+    <p class="d-stats" id="draft-diff-stats">差异 0 行</p>
+    <div class="draft-diff-cols"><span>服务器当前版本</span><span>草稿</span></div>
+    <div class="draft-diff-body" id="draft-diff-body"></div>
+    <div class="confirm-actions">
+      <button class="btn" id="draft-diff-close" type="button">关闭</button>
+      <button class="btn btn-primary" id="draft-diff-apply" type="button">用草稿覆盖编辑器</button>
+    </div>
+  </div>
+</div>
+<div class="confirm-scrim conflict-scrim" id="conflict-scrim" hidden>
+  <div class="confirm" role="dialog" aria-modal="true" aria-labelledby="conflict-title">
+    <h2 id="conflict-title">这篇笔记已被别处修改</h2>
+    <p class="confirm-body" id="conflict-note"></p>
+    <div class="confirm-actions">
+      <button class="btn btn-danger" id="conflict-overwrite" type="button">覆盖保存</button>
+      <button class="btn" id="conflict-copy" type="button">另存为副本</button>
+      <button class="btn" id="conflict-diff" type="button">比较差异</button>
+    </div>
+  </div>
+</div>
 <div class="confirm-scrim" id="confirm-scrim" hidden>
   <div class="confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
     <h2 id="confirm-title">删除这条笔记？</h2>
@@ -626,6 +688,25 @@ https://example.com/article"></textarea>
     <div class="confirm-actions">
       <button class="btn" id="confirm-cancel" type="button">取消</button>
       <button class="btn btn-danger" id="confirm-ok" type="button">删除</button>
+    </div>
+  </div>
+</div>
+<div class="confirm-scrim verify-scrim" id="verify-scrim" hidden>
+  <div class="confirm verify-box" role="dialog" aria-modal="true" aria-labelledby="verify-title">
+    <h2 id="verify-title">记录一次复核</h2>
+    <div class="verify-old" id="verify-old"></div>
+    <label class="verify-fld"><span>环境</span><select id="verify-env">
+      <option value="prod">prod（生产）</option>
+      <option value="staging">staging（预发）</option>
+      <option value="lab">lab（实验）</option>
+      <option value="any">any（不限）</option>
+    </select></label>
+    <label class="verify-fld"><span>适用版本</span><input id="verify-version" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例如 1.0"></label>
+    <label class="verify-fld"><span>证据（一行一条）</span><textarea id="verify-evidence" rows="5" placeholder="截图、命令输出、复核链接…" spellcheck="false"></textarea></label>
+    <p class="verify-err" id="verify-err" hidden role="alert"></p>
+    <div class="confirm-actions">
+      <button class="btn" id="verify-cancel" type="button">取消</button>
+      <button class="btn btn-primary" id="verify-submit" type="button">提交复核</button>
     </div>
   </div>
 </div>

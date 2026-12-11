@@ -116,9 +116,12 @@ class TestAuditShape(AuditCase):
         payload = self.audit()
         # 审计 C2：stats 由五键变六键，新增 expiring 计数（= len(expiring)），
         # 体检页才能显示「即将到期」而无须再数列表长度。
+        # 契约 §4.19：stats 第七键 pending_review（= len(pending_review)）。
         self.assertEqual(payload["stats"], {"total": 0, "untagged": 0, "deadlinks": 0,
-                                            "duplicates": 0, "stale": 0, "expiring": 0})
-        for field in ("untagged", "deadlinks", "duplicates", "stale"):
+                                            "duplicates": 0, "stale": 0, "expiring": 0,
+                                            "pending_review": 0})
+        for field in ("untagged", "deadlinks", "duplicates", "stale", "expiring",
+                      "pending_review"):
             self.assertEqual(payload[field], [])
 
     def test_four_categories(self):

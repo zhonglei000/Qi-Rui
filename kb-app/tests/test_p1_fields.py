@@ -216,7 +216,7 @@ class TestAuditExpiring(P1Case):
 
         payload = store.audit(self.root)
         self.assertEqual(list(payload), ["untagged", "deadlinks", "duplicates",
-                                         "stale", "expiring", "stats"])
+                                         "stale", "expiring", "pending_review", "stats"])
         expiring = payload["expiring"]
         self.assertEqual([row["id"] for row in expiring], ["guide-past", "rb-soon"])
         by_id = {row["id"]: row for row in expiring}
@@ -226,8 +226,13 @@ class TestAuditExpiring(P1Case):
         for row in expiring:
             self.assertEqual(sorted(row), ["days", "expires", "id", "title"])
         # 审计 C2：stats 六键，expiring 计数取代「自己数列表长度」。
+        # 契约 §4.19：stats 第七键 pending_review。这里的 4 条 runbook 由 write()
+        # 直接写成 status=verified 且没有 verify_body_hash，按派生判据全部待复核。
+        self.assertEqual(sorted(row["id"] for row in payload["pending_review"]),
+                         ["rb-bad", "rb-far", "rb-none", "rb-soon"])
         self.assertEqual(payload["stats"], {"total": 5, "untagged": 0, "deadlinks": 0,
-                                             "duplicates": 0, "stale": 0, "expiring": 2})
+                                             "duplicates": 0, "stale": 0, "expiring": 2,
+                                             "pending_review": 4})
         self.assertEqual(len(payload["expiring"]), 2)
         self.assertEqual(payload["untagged"], [])
 

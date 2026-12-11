@@ -1,6 +1,6 @@
 """AI 层（契约 §4.6）：状态 / 摘要 / 问答。产物只写 _derived/，绝不回写条目。"""
 
-from . import ask, client, redact, summarize
+from . import ask, client, redact, session, summarize
 
 
 def status(root):
@@ -23,4 +23,4 @@ def ask_question(root, payload):
     return ask.handle(root, payload)
 
 
-__all__ = ["status", "summarize_entry", "ask_question", "client", "redact"]
+__all__ = ["status", "summarize_entry", "ask_question", "client", "redact", "session"]

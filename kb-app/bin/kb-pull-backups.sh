@@ -3,7 +3,7 @@
 # 只拉 *.enc；本地保留最近 KEEP 份（按 mtime）
 set -euo pipefail
 
-SRC="${KB_PULL_SRC:-kb-host:/var/backups/kb/}"
+SRC="${KB_PULL_SRC:-aliyun:/var/backups/kb/}"
 DEST="${KB_PULL_DEST:-/root/date/kb-backups}"
 KEEP="${KB_PULL_KEEP:-14}"
 

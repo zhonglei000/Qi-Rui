@@ -7,6 +7,7 @@ import datetime
 import difflib
 import hashlib
 import os
+import time
 
 from server import export as _export
 from server import folder_registry as _folder_registry
@@ -363,6 +364,11 @@ def rename_folder(root, payload):
 RISK_VALUES = ("low", "medium", "high")
 ENV_VALUES = ("prod", "staging", "lab", "any")
 
+# 契约 §4.19：Runbook 验证入口的入参上限
+VERIFY_VERSION_MAX = 40
+VERIFY_EVIDENCE_MAX = 20
+VERIFY_EVIDENCE_CHARS = 200
+
 
 def _multi_arg(raw):
     """逗号分隔多值归一（risk / env），空串返回 []。"""
@@ -387,6 +393,13 @@ def entries(root, params):
         folder, subtree = _folder_arg(params)
     except _store.InvalidFolder as exc:
         return err(400, "文件夹名非法", str(exc), "folder")
+    if "page" in params or "page_size" in params:
+        # 契约 §4.21：先按 front-matter 筛选计数，再只给当页读正文
+        page = _int_arg(params.get("page"), 1, 1, 10 ** 9)
+        page_size = _int_arg(params.get("page_size"), 50, 1, 200)
+        return 200, _store.list_entries_page(root, page, page_size, type_, tag, q,
+                                             folder, subtree, system=system,
+                                             risk=risk, env=env)
     return 200, {"entries": _store.list_entries(root, limit, type_, tag, q,
                                                folder, subtree, system=system,
                                                risk=risk, env=env)}
@@ -441,6 +454,111 @@ def components(root):
     return 200, {"items": items, "scanned": scanned, "degraded": degraded}
 
 
+# ------------------------------------------------- 故障—问题—变更关联（§4.19）
+
+RELATION_TYPES = ("incident", "problem", "change", "runbook", "guide", "system")
+RELATION_SCAN_LIMIT = 500
+CHAIN_AGGREGATE_TYPES = ("incident", "problem", "change", "runbook")
+
+
+def _split_relation(value):
+    """'type:id' -> (type, id)；无冒号 / 未知 type / 空 id 视为解析失败（None）。"""
+    text = str(value or "").strip()
+    if ":" not in text:
+        return None
+    type_, _, target_id = text.partition(":")
+    type_ = type_.strip().lower()
+    target_id = target_id.strip()
+    if type_ not in RELATION_TYPES or not target_id:
+        return None
+    return type_, target_id
+
+
+def _chain_node(type_, entry_id, meta=None, exists=True):
+    meta = meta or {}
+    status = str(meta.get("status") or "")
+    return {
+        "type": type_,
+        "id": entry_id,
+        "title": "" if not exists else str(meta.get("title") or entry_id),
+        "status": status,
+        "exists": bool(exists),
+        "verified": bool(exists and status == "verified"),
+    }
+
+
+def _chain_scan(root, entry_id, meta):
+    """链路口径：出边（relations）在前，指向本条的入边（全库反查）在后。
+
+    解析失败或目标不存在的关系同时进 broken（保留原始 "type:id"）；全库扫描
+    上限 RELATION_SCAN_LIMIT=500，超限 degraded=True。只读，不写盘。
+    """
+    index = {}
+    scanned = 0
+    degraded = False
+    for path in _store.iter_md_files(root):
+        if scanned >= RELATION_SCAN_LIMIT:
+            degraded = True
+            break
+        scanned += 1
+        try:
+            item_meta, _item_body = _store.read_entry(path)
+        except (_store.StoreError, UnicodeDecodeError, OSError):
+            continue
+        item_id = str(item_meta.get("id") or os.path.basename(path)[:-3])
+        index[item_id] = item_meta
+
+    nodes = []
+    seen = set()
+    broken = []
+    for raw in _store.as_list(meta.get("relations")):
+        parsed = _split_relation(raw)
+        if parsed is None:
+            broken.append(str(raw).strip())
+            continue
+        type_, target_id = parsed
+        target_meta = index.get(target_id)
+        node = _chain_node(type_, target_id, target_meta, target_meta is not None)
+        key = (node["type"], node["id"])
+        if key in seen:
+            continue
+        seen.add(key)
+        nodes.append(node)
+        if target_meta is None:
+            broken.append(str(raw).strip())
+
+    for item_id, item_meta in index.items():
+        if item_id == entry_id:
+            continue
+        for raw in _store.as_list(item_meta.get("relations")):
+            parsed = _split_relation(raw)
+            if parsed is None or parsed[1] != entry_id:
+                continue
+            node = _chain_node(str(item_meta.get("type") or parsed[0]), item_id, item_meta)
+            key = (node["type"], node["id"])
+            if key in seen:
+                continue
+            seen.add(key)
+            nodes.append(node)
+    return nodes, broken, scanned, degraded
+
+
+def entry_chain(root, entry_id):
+    """GET /api/entry/<id>/chain：出边在前 + 入边在后，附 broken / scanned。"""
+    path = _store.find_path(root, entry_id)
+    if not path:
+        return err(404, "条目不存在", entry_id)
+    try:
+        meta, _body = _store.read_entry(path)
+    except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
+        return err(422, "条目解析失败", str(exc))
+    nodes, broken, scanned, degraded = _chain_scan(root, entry_id, meta)
+    payload = {"id": entry_id, "chain": nodes, "broken": broken, "scanned": scanned}
+    if degraded:
+        payload["degraded"] = True
+    return 200, payload
+
+
 AGGREGATE_GROUP_ORDER = ("incident", "runbook", "command", "guide",
                          "problem", "change", "scratch", "system")
 
@@ -493,8 +611,15 @@ def entry_aggregate(root, entry_id):
     keys = sorted(groups, key=lambda name: (order.get(name, len(order)), name))
     for name in keys:
         groups[name].sort(key=lambda item: (item["date"], item["id"]), reverse=True)
+    chain_nodes, _chain_broken, _chain_scanned, _chain_degraded = _chain_scan(
+        root, entry_id, meta)
+    chain_counts = {name: 0 for name in CHAIN_AGGREGATE_TYPES}
+    for node in chain_nodes:
+        if node["type"] in chain_counts:
+            chain_counts[node["type"]] += 1
     payload = {"component": component, "total": total,
-               "groups": {name: groups[name] for name in keys}}
+               "groups": {name: groups[name] for name in keys},
+               "chain": chain_counts}
     if degraded:
         payload["degraded"] = True
     return 200, payload
@@ -612,7 +737,22 @@ def get_entry(root, entry_id):
         meta, body = _store.read_entry(path)
     except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
         return err(422, "条目解析失败", str(exc))
-    return 200, {"id": entry_id, "meta": meta, "body": body}
+    reason = _store.verify_reason(meta, body)
+    return 200, {
+        "id": entry_id,
+        # 顶层 mtime（秒）：前端打开编辑时记下真实基线，PUT 的 base_mtime 用它做冲突检测
+        "mtime": int(os.path.getmtime(path)),
+        "meta": meta,
+        "body": body,
+        # 契约 §4.21：阅读页「当前版本待复核」横幅只需这一个字段，判据复用列表投影
+        "review": {
+            "pending": bool(reason),
+            "reason": reason,
+            "verified_at": str(meta.get("verify_at") or ""),
+            "verify_env": str(meta.get("verify_env") or ""),
+            "verify_version": str(meta.get("verify_version") or ""),
+        },
+    }
 
 
 def _base_meta(type_, title, date_str, extra):
@@ -692,6 +832,19 @@ def update_entry(root, entry_id, payload):
         return err(404, "条目不存在", entry_id)
     if not isinstance(payload, dict):
         return err(400, "请求体必须是 JSON 对象", "")
+    base_mtime = payload.get("base_mtime")
+    if base_mtime is not None:
+        # 契约 §4.21：草稿保护用乐观锁；不提供时行为与旧版完全一致
+        try:
+            base_mtime = int(base_mtime)
+        except (TypeError, ValueError):
+            return err(400, "base_mtime 必须是整数秒", "", "base_mtime")
+        server_mtime = int(os.path.getmtime(path))
+        if server_mtime != base_mtime:
+            conflict = err(409, "条目已被外部修改",
+                           "服务器上的版本比你打开时新", "base_mtime")[1]
+            conflict["server_mtime"] = server_mtime
+            return 409, conflict
     try:
         meta, body = _store.read_entry(path)
     except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
@@ -726,6 +879,10 @@ def update_entry(root, entry_id, payload):
         if not isinstance(new_body, str):
             return err(400, "body 必须是字符串", "", "body")
         body = new_body
+    # 契约 §4.21：不带 body 且不改落盘路径字段时，只重写 front-matter，
+    # 正文原始字节（含 CRLF）原样保留；folder 是虚拟目录，不换路径。
+    meta_only = "body" not in payload and not any(
+        str(key) in ("type", "date") for key in patch)
     meta["id"] = meta.get("id") or entry_id
     meta["updated"] = today()
     meta.setdefault("date", today())
@@ -744,9 +901,84 @@ def update_entry(root, entry_id, payload):
                        "允许: 空字符串（%s 无状态枚举）" % (type_ or "未知 type"), "status")
     elif status_value and status_value not in allowed:
         return err(400, "非法状态值", "允许: " + ", ".join(allowed), "status")
-    _store.write_entry(root, entry_id, meta, body, path=path)
+    # 契约 §4.19：Runbook 的 verified 只能由验证入口写；请求显式把 status 置为
+    # verified 而验证指纹与当前正文不符时一律 400 且不落盘（正文/标题/标签的普通
+    # 保存不受影响——否则「正文已修改」的待复核态永远无法产生）。
+    if (type_ == "runbook" and status_value == "verified" and "status" in patch
+            and str(meta.get("verify_body_hash") or "") != _store.body_hash(body)):
+        return err(400, "请通过验证入口标记", "POST /api/entry/<id>/verify", "status")
+    if meta_only:
+        _store.write_meta_only(path, meta, root, entry_id)
+    else:
+        _store.write_entry(root, entry_id, meta, body, path=path)
     _index_after_save(root, entry_id)
     return 200, {"ok": True, "id": entry_id, "folder": _store.read_folder(meta)}
+
+
+# ------------------------------------------------ Runbook 验证闭环（§4.19）
+
+def _verify_evidence(raw):
+    """evidence 入参校验：字符串数组、≤20 条、每条 ≤200 字；非法返回 None。"""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        return None
+    evidence = []
+    for item in raw:
+        if not isinstance(item, str):
+            return None
+        text = item.strip()
+        if len(text) > VERIFY_EVIDENCE_CHARS:
+            return None
+        if text:
+            evidence.append(text)
+    if len(evidence) > VERIFY_EVIDENCE_MAX:
+        return None
+    return evidence
+
+
+def verify_entry(root, entry_id, payload):
+    """POST /api/entry/<id>/verify：写验证指纹并把 runbook 置为 verified。"""
+    path = _store.find_path(root, entry_id)
+    if not path:
+        return err(404, "条目不存在", entry_id)
+    if not isinstance(payload, dict):
+        return err(400, "请求体必须是 JSON 对象", "")
+    try:
+        meta, body = _store.read_entry(path)
+    except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
+        return err(422, "条目解析失败", str(exc))
+    if str(meta.get("type") or "") != "runbook":
+        return err(400, "仅 Runbook 支持验证", "")
+    env = payload.get("env")
+    if not isinstance(env, str) or env.strip() not in ENV_VALUES:
+        return err(400, "未知 env", "允许: " + ", ".join(ENV_VALUES), "env")
+    raw_version = payload.get("version")
+    if raw_version is None:
+        version = ""
+    elif isinstance(raw_version, str):
+        version = raw_version.strip()
+    else:
+        return err(400, "version 必须是字符串", "", "version")
+    if len(version) > VERIFY_VERSION_MAX:
+        return err(400, "version 过长", "最多 %d 个字符" % VERIFY_VERSION_MAX, "version")
+    evidence = _verify_evidence(payload.get("evidence"))
+    if evidence is None:
+        return err(400, "evidence 条目非法",
+                   "最多 %d 条、每条最多 %d 字，且必须是字符串数组"
+                   % (VERIFY_EVIDENCE_MAX, VERIFY_EVIDENCE_CHARS), "evidence")
+
+    meta["status"] = "verified"
+    meta["verify_at"] = time.strftime("%Y-%m-%d %H:%M")
+    meta["verify_body_hash"] = _store.body_hash(body)
+    meta["verify_env"] = env.strip()
+    meta["verify_version"] = version
+    meta["verify_evidence"] = evidence
+    # 先快照旧字节再写盘（不经过 write_entry，避免同一份历史被快照两次）。
+    _store.snapshot_history(root, entry_id, path)
+    _store.atomic_write(path, _store.render_document(meta, body))
+    _index_after_save(root, entry_id)
+    return 200, {"entry": _store.summarize(meta, body, path, os.path.getmtime(path))}
 
 
 # ------------------------------------------------------ 版本对比（§4.14）

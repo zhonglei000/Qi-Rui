@@ -57,6 +57,9 @@ def audit(root, limit=AUDIT_LIMIT):
             "mtime": mtime,
             "expires": str(meta.get("expires") or "").strip(),
             "expires_days": _expires_days(meta.get("expires"), today_date),
+            "folder": store.read_folder(meta),
+            "verify_at": str(meta.get("verify_at") or ""),
+            "reason": store.verify_reason(meta, body or ""),
         })
 
     by_id = {}
@@ -100,10 +103,17 @@ def audit(root, limit=AUDIT_LIMIT):
 
     stale.sort(key=lambda item: -item["days"])
     expiring.sort(key=lambda item: item["days"])
+    # 契约 §4.19：待复核 = runbook 已验证但正文/环境/版本已偏离验证快照（只用派生值）。
+    pending_review = [{"id": entry["id"], "title": entry["title"],
+                       "folder": entry["folder"], "verify_at": entry["verify_at"],
+                       "reason": entry["reason"]}
+                      for entry in entries if entry["reason"]]
+    pending_review = pending_review[:limit]
     # 审计 C2：stats 补 expiring，体检页「即将到期」才能与首页「今日复核」对齐。
     stats = {"total": len(entries), "untagged": len(untagged),
              "deadlinks": len(deadlinks), "duplicates": len(duplicates),
-             "stale": len(stale), "expiring": len(expiring)}
+             "stale": len(stale), "expiring": len(expiring),
+             "pending_review": len(pending_review)}
     truncated = any(value > limit for key, value in stats.items() if key != "total")
     payload = {
         "untagged": untagged[:limit],
@@ -111,6 +121,7 @@ def audit(root, limit=AUDIT_LIMIT):
         "duplicates": duplicates[:limit],
         "stale": stale[:limit],
         "expiring": expiring[:limit],
+        "pending_review": pending_review,
         "stats": stats,
     }
     if truncated:

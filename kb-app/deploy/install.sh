@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 从开发机执行：bash deploy/install.sh
 set -euo pipefail
-HOST=${1:-kb-host}
+HOST=${1:-aliyun}
 DEST=/opt/kb/app
 
 echo "== sync code =="

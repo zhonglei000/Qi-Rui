@@ -1,7 +1,7 @@
 # ops-kb V2 设计：单用户运维知识库
 
 > 对齐对象：《OpsNote 运维知识库产品设计方案 V1.0》（/tmp/kbdoc.txt，15116 字，ChatGPT 分享页）
-> 落点：现有 ops-kb（/root/date/kb-app，线上 https://kb.example.com）
+> 落点：现有 ops-kb（/root/date/kb-app，线上 https://www.master.hk.cn）
 > 本文件是产品与信息架构设计，不含实现代码。
 
 ---

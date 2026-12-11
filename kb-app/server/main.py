@@ -111,7 +111,15 @@ def _kb_needs_auth(path):
 class Handler(BaseHTTPRequestHandler):
     server_version = "ops-kb/0.1"
     protocol_version = "HTTP/1.1"
+    # 契约 §4.22：半截请求（声明了 Content-Length 却不发 body）不得无限期占住 worker
+    timeout = 30
     vault = None
+
+    def parse_request(self):
+        # 契约 §4.22：keep-alive 连接复用同一个 handler 实例，请求级状态必须按请求复位，
+        # 否则上一个请求读过的 body 会让 _discard_body 误判「已读」而跳过 drain。
+        self._body_consumed = False
+        return BaseHTTPRequestHandler.parse_request(self)
 
     # ------------------------------------------------------------ 基础工具
 
@@ -146,11 +154,19 @@ class Handler(BaseHTTPRequestHandler):
             log("ERROR %s %s -> %d %s" % (self.command, self.path, status, detail))
         self._send(status, payload)
 
+    # 契约 §4.22：这些状态码是在「读完请求体之前」就拒绝的，发响应前必须先丢弃 body，
+    # 否则残留 body 会污染同一 keep-alive 连接上的下一个请求（实测下一条请求行被
+    # 解析成 '{json}POST' → HTTP 501 Unsupported method）。
+    DRAIN_STATUSES = (401, 404, 405)
+
     def _fail(self, status, message, detail="", field=None):
+        if status in self.DRAIN_STATUSES:
+            self._discard_body()
         self._json(api.err(status, message, detail, field))
 
     def _read_body(self, limit=None):
         limit = limit or MAX_BODY_BYTES
+        self._body_consumed = True
         raw_len = self.headers.get("Content-Length")
         if not raw_len:
             return b""
@@ -163,6 +179,51 @@ class Handler(BaseHTTPRequestHandler):
         if length > limit:
             raise BodyTooLarge("请求体超过 %d 字节上限" % limit)
         return self.rfile.read(length)
+
+    def _discard_body(self, limit=None):
+        """读完并丢弃请求体（§4.22）：拒绝响应前调用，保证 keep-alive 连接未被残留 body 污染。"""
+        if getattr(self, "_body_consumed", False):
+            return
+        self._body_consumed = True
+        limit = limit or MAX_BODY_BYTES
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            return self._discard_chunked(limit)
+        raw_len = self.headers.get("Content-Length")
+        if not raw_len:
+            return
+        try:
+            length = int(raw_len)
+        except ValueError:
+            self.close_connection = True
+            return
+        if length <= 0:
+            return
+        if length > limit:
+            # 超过上限无法安全丢弃：直接断连（不读——不为一包永不发完的字节占住 worker 30s）
+            self.close_connection = True
+            return
+        self.rfile.read(length)
+
+    def _discard_chunked(self, limit):
+        total = 0
+        try:
+            while True:
+                line = self.rfile.readline(64)
+                if not line:
+                    return
+                size = int(line.split(b";")[0].strip() or b"0", 16)
+                if size <= 0:
+                    while True:  # trailer：读到空行为止
+                        if self.rfile.readline(1024) in (b"", b"\r\n", b"\n"):
+                            return
+                total += size
+                if total > limit:
+                    self.close_connection = True
+                    return
+                self.rfile.read(size)
+                self.rfile.read(2)  # chunk 尾随 CRLF
+        except (ValueError, OSError):
+            self.close_connection = True
 
     def _json_body(self):
         raw = self._read_body()
@@ -355,6 +416,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self._handle(method)
         except BodyTooLarge as exc:
+            # 契约 §4.22：超上限的 body 无法安全丢弃，宁可断连也不让残留字节污染下一个请求
+            self.close_connection = True
             self._fail(413, "请求体过大", str(exc))
         except ValueError as exc:
             self._fail(400, "请求体非法", str(exc))
@@ -425,6 +488,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(api.folders(root, params))
 
         if path == "/api/entries":
+            if method == "POST":
+                # 契约 §4.22：POST /api/entries 是 POST /api/entry 的别名，同一 create_entry
+                return self._json(api.create_entry(root, self._json_body()))
             if method not in ("GET", "HEAD"):
                 return self._fail(405, "方法不允许", path)
             return self._json(api.entries(root, params))
@@ -458,6 +524,20 @@ class Handler(BaseHTTPRequestHandler):
                 if not entry_id or "/" in entry_id:
                     return self._fail(404, "条目不存在", path)
                 return self._json(api.entry_aggregate(root, entry_id))
+            if rest.endswith("/chain"):
+                if method not in ("GET", "HEAD"):
+                    return self._fail(405, "方法不允许", path)
+                entry_id = rest[:-len("/chain")]
+                if not entry_id or "/" in entry_id:
+                    return self._fail(404, "条目不存在", path)
+                return self._json(api.entry_chain(root, entry_id))
+            if rest.endswith("/verify"):
+                if method != "POST":
+                    return self._fail(405, "方法不允许", path)
+                entry_id = rest[:-len("/verify")]
+                if not entry_id or "/" in entry_id:
+                    return self._fail(404, "条目不存在", path)
+                return self._json(api.verify_entry(root, entry_id, self._json_body()))
             if rest.endswith("/history"):
                 if method not in ("GET", "HEAD"):
                     return self._fail(405, "方法不允许", path)
