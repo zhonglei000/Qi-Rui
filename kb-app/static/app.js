@@ -210,8 +210,14 @@ async function api(path, options) {
     timer = setTimeout(function () { ctrl.abort(); }, opt.timeoutMs);
   }
   let res;
+  let data = null;
   try {
     res = await fetch(path, init);
+    const ctype = res.headers.get("content-type") || "";
+    if (ctype.indexOf("application/json") >= 0) {
+      const body = await res.text();
+      try { data = JSON.parse(body); } catch (err) { data = null; }
+    }
   } catch (err) {
     if (err && err.name === "AbortError") {
       throw new ApiError("请求超时（" + Math.round(opt.timeoutMs / 1000) + " 秒未响应）", 0);
@@ -219,11 +225,6 @@ async function api(path, options) {
     throw new ApiError("无法连接知识库，请检查网络后重试", 0);
   } finally {
     if (timer) { clearTimeout(timer); }
-  }
-  const ctype = res.headers.get("content-type") || "";
-  let data = null;
-  if (ctype.indexOf("application/json") >= 0) {
-    try { data = await res.json(); } catch (err) { data = null; }
   }
   if (!res.ok) {
     if (res.status === 401) { authExpired(401); }
@@ -796,10 +797,8 @@ async function retryFolders() {
 
 /* v19 FE-3：常规列表一律走服务端分页（page/page_size），不再整库 limit=200 */
 const LIST_PAGE_SIZE = 50;
-const LIST_FAV_PAGE_SIZE = 200;
 function entriesUrl() {
-  const size = pinnedOnly ? LIST_FAV_PAGE_SIZE : LIST_PAGE_SIZE;
-  let url = "/api/entries?page=" + Math.max(1, Number(state.page) || 1) + "&page_size=" + size;
+  let url = "/api/entries?page=" + Math.max(1, Number(state.page) || 1) + "&page_size=" + LIST_PAGE_SIZE;
   if (state.folderPath !== null && state.foldersOk !== false) {
     url += "&folder=" + encodeURIComponent(state.folderPath) + "&subtree=1";
   }
@@ -827,9 +826,7 @@ function renderPager() {
   const total = Number(state.listTotal) || 0;
   const pages = listPageCount();
   const page = Math.min(Math.max(1, Number(state.page) || 1), pages);
-  const statusFilter = (state.filter && state.filter.status) || [];
-  const hide = !state.listPaged || !!state.listError || total <= 0 ||
-    !!pinnedOnly || !!state.compFilter || statusFilter.length > 0;
+  const hide = listLoading || !state.listPaged || !!state.listError || total <= 0;
   if (hide) { pagerEl.hidden = true; return; }
   pagerEl.hidden = false;
   const infoEl = $("pager-info"), prevEl = $("pager-prev"), nextEl = $("pager-next");
@@ -858,7 +855,7 @@ function visibleEntries() {
   return state.entries.filter(function (e) {
     if (comp && !(e.systems || []).some(name => String(name).trim().toLowerCase() === comp.toLowerCase())) { return false; }
     const statusFilter = (state.filter && state.filter.status) || [];
-    if (statusFilter.length && statusFilter.indexOf(String(e.status || "").trim()) < 0) { return false; }
+    if (statusFilter.length && !statusFilter.includes(String(e.status || "").trim().toLowerCase())) { return false; }
     if (!filteredByServer && folder !== null) {
       /* 退化模式：folders 接口不可用时按列表里的 folder 字段本地过滤 */
       const ef = normFolder(e.folder);
@@ -939,6 +936,7 @@ function renderList() {
     ]));
     syncListCloseLabel(null);
     renderFilterBar();
+    renderPager();
     return;
   }
   if (listLoading) {
@@ -946,6 +944,7 @@ function renderList() {
     syncListCloseLabel(null);
     renderFilterBar();
     listEl.appendChild(el("p", { class: "list-msg", role: "status", text: "正在加载笔记…" }));
+    renderPager();
     return;
   }
   const items = sortedEntries(visibleEntries()).filter(function (e) {
@@ -955,7 +954,8 @@ function renderList() {
   const label = folder === null ? "全部笔记" : (folder === "" ? "未分类" : folder);
   const title = listTitleText(label);
   if (listTitleEl) { listTitleEl.textContent = title; listTitleEl.title = title; }
-  if (listCountEl) { listCountEl.textContent = (state.listPaged ? state.listTotal : items.length) + " 篇"; }
+  const count = state.listPaged ? state.listTotal : items.length;
+  if (listCountEl) { listCountEl.textContent = count + " 篇"; }
   uiSyncCounts();
   syncListCloseLabel(count);
   renderFilterBar();
@@ -1016,16 +1016,18 @@ async function loadList(offset = null) {
   if (append) { listEl.scrollTop = scroll; }
   try {
     const data = await api(url, { timeoutMs: FIRST_LOAD_TIMEOUT_MS });
+    if (request !== listRequest) { return; }
     state.entries = Array.isArray(data && data.entries) ? data.entries : [];
     state.listError = null;
     /* 只有分页请求才会带 total/page_size/has_more；老后端退化为不分页 */
     const paged = !!(data && typeof data.total === "number" && data.total >= 0);
     state.listPaged = paged;
     state.listTotal = paged ? Math.floor(data.total) : state.entries.length;
-    state.listPageSize = (data && Number(data.page_size)) || (pinnedOnly ? LIST_FAV_PAGE_SIZE : LIST_PAGE_SIZE);
+    state.listPageSize = (data && Number(data.page_size)) || LIST_PAGE_SIZE;
     state.listHasMore = !!(data && data.has_more);
     state.listBodyReads = (data && typeof data.body_reads === "number") ? data.body_reads : null;
   } catch (err) {
+    if (request !== listRequest) { return; }
     state.entries = []; state.listError = err;
     state.listPaged = false; state.listTotal = 0; state.listHasMore = false; state.listBodyReads = null;
     /* 把真实失败原因暴露出来，不要伪装成"还没有笔记" */
@@ -1038,6 +1040,11 @@ async function loadList(offset = null) {
         : "网络或跨域问题";
     console.error("[list] " + why + " — " + hint);
     try { flash("笔记加载失败：" + hint, true); } catch (e) {}
+  } finally {
+    if (request === listRequest) {
+      listLoading = false;
+      listAppending = false;
+    }
   }
   /* 越界页码（删条目/切筛选后总数变小）回落到末页，hash 同步 */
   if (state.listPaged && !state.listError && (Number(state.page) || 1) > listPageCount()) {
@@ -1074,17 +1081,10 @@ function renderCompChip() {
   if (name) { compChipEl.title = "清除组件筛选：" + name; }
 }
 function clearCompFilter() {
-  const changed = !!state.compFilter;
-  state.compFilter = null;
-  exitComponentsView();
-  renderCompChip();
-  if (changed) { loadList(); }
+  if (state.compFilter) { goList({ component: null }); }
 }
 function filterByComponent(name) {
-  state.compFilter = String(name || "");
-  exitComponentsView();
-  renderCompChip();
-  goList({});
+  goList({ component: String(name || "") });
   if (window.matchMedia("(max-width: 900px)").matches) { openListDrawer(); }
 }
 
@@ -2024,12 +2024,13 @@ function fillHomeCheck() {
   if (!host) { return; }
   clear(host);
   const stats = (auditData && auditData.stats) || {};
-  [["untagged", "未打标签"], ["deadlinks", "死链"], ["duplicates", "重复标题"]].forEach(function (pair) {
+  [["untagged", "未打标签"], ["deadlinks", "死链"], ["duplicates", "重复标题"],
+   ["pending_review", "待复核手册"]].forEach(function (pair) {
     const n = Number(stats[pair[0]]) || ((auditData && auditData[pair[0]]) || []).length;
     const cell = el("button", { class: "home-check-i", type: "button", title: "查看" + pair[1] }, [
       el("b", { text: String(n) }), el("span", { text: pair[1] })
     ]);
-    cell.addEventListener("click", function () { auditKind = pair[0]; goHash("#/audit"); });
+    cell.addEventListener("click", function () { goAudit(pair[0]); });
     host.appendChild(cell);
   });
   const go = el("button", { class: "home-check-go", type: "button", text: "打开体检 ›" });
@@ -2083,7 +2084,7 @@ function renderHome() {
      goList({ type: "all", folder: null, filter: emptyFilter() });
    }],
    ["—", "未完成待办", function () { todoData = null; goHash("#/todos"); }, "home-todo-count"],
-   ["" + stats.untagged, "待补标签", function () { auditKind = "untagged"; goHash("#/audit"); }]]
+   ["" + stats.untagged, "待补标签", function () { goAudit("untagged"); }]]
     .forEach(function (row) {
       const cell = el("button", { class: "home-meta-i", type: "button", title: "查看 " + row[1] }, [
         el("b", { id: row[3], text: row[0] }), el("span", { text: row[1] })
@@ -2655,6 +2656,7 @@ async function saveEntry() {
     current.meta.title = title;
     if ("body" in payload) { current.body = payload.body; }
     current.revision = saved.revision;
+    auditData = null;
     if (state.current !== current || state.mode !== "edit") { return true; }
     state.editRevision = saved.revision;
     state.editBase = { title, body, mtime: null };
@@ -2882,11 +2884,11 @@ function openVerifyModal() {
   const envSel = $("verify-env"), verInput = $("verify-version");
   const evInput = $("verify-evidence"), oldBox = $("verify-old");
   const envs = ["prod", "staging", "lab", "any"];
-  let env = String(meta.verify_env || "").trim().toLowerCase();
-  if (envs.indexOf(env) < 0) { env = String(meta.env || "").trim().toLowerCase(); }
+  let env = String(meta.env || "").trim().toLowerCase();
+  if (envs.indexOf(env) < 0) { env = String(meta.verify_env || "").trim().toLowerCase(); }
   if (envs.indexOf(env) < 0) { env = "prod"; }
   if (envSel) { envSel.value = env; }
-  if (verInput) { verInput.value = String(meta.verify_version || ""); }
+  if (verInput) { verInput.value = String(meta.version || meta.verify_version || ""); }
   if (evInput) { evInput.value = ""; }
   showVerifyErr("");
   if (oldBox) {
@@ -2958,6 +2960,7 @@ async function submitVerify() {
       };
     }
     try { await refreshCurrentEntry(); } catch (e) { /* 用本地已更新的复核态兜底 */ }
+    auditData = null;
     closeVerifyModal(false);
     renderRead(); renderPanel(); uiRenderInfo(); loadChain();
     uiToast("已记录复核", "环境 " + env + " · 版本 " + (version || "未填"));
@@ -3599,12 +3602,8 @@ let pinnedOnly = false;
 let draftData = null;
 
 function togglePinnedOnly() {
-  pinnedOnly = !pinnedOnly;
-  if (railFavEl) { railFavEl.classList.toggle("on", pinnedOnly); }
-  state.page = 1;
-  /* 收藏靠前端过滤（后端无该参数），且要看到全量：切到 page_size=200 重取一次，分页条隐藏 */
-  if (parseRoute(location.hash).view === "list") { goList({ page: 1 }); return; }
-  renderList();
+  if (currentRoute().view === "list") { goList({ pinned: !pinnedOnly }); return; }
+  goList({ type: "all", folder: null, filter: emptyFilter(), pinned: true, component: null });
 }
 async function updateEntryMetadata(current, patch) {
   const previous = current.revision;
@@ -3744,6 +3743,13 @@ let todoData = null;
 let todoOnlyOpen = false;
 let auditData = null;
 let auditKind = "untagged";
+const AUDIT_SECTIONS = {
+  untagged: "未打标签", deadlinks: "死链", duplicates: "重复标题",
+  stale: "90 天未动", expiring: "即将到期", pending_review: "待复核手册"
+};
+function goAudit(kind) {
+  goHash(kind === "untagged" ? "#/audit" : "#/audit?kind=" + encodeURIComponent(kind));
+}
 
 function hideAllPanes() {
   [readEl, editEl, homeEl, emptyEl, todosViewEl, auditViewEl, notesViewEl].forEach(function (n) { if (n) { n.hidden = true; } });
@@ -3969,7 +3975,8 @@ function renderNotes() {
 }
 
 function auditEmptyText(kind) {
-  return { untagged: "没有未打标签的笔记", deadlinks: "没有死链", duplicates: "没有重复标题", stale: "没有 90 天未动的笔记", expiring: "没有即将到期的笔记" }[kind] || "没有内容";
+  return { untagged: "没有未打标签的笔记", deadlinks: "没有死链", duplicates: "没有重复标题", stale: "没有 90 天未动的笔记", expiring: "没有即将到期的笔记",
+    pending_review: "没有待复核的运行手册" }[kind] || "没有内容";
 }
 async function renderAudit() {
   if (!auditViewEl) { return; }
@@ -3985,10 +3992,7 @@ async function renderAudit() {
     clear(auditViewEl);
   }
   const stats = (auditData && auditData.stats) || {};
-  const cards = [
-    ["untagged", "未打标签"], ["deadlinks", "死链"], ["duplicates", "重复标题"], ["stale", "90 天未动"],
-    ["expiring", "即将到期"]
-  ];
+  const cards = Object.entries(AUDIT_SECTIONS);
   const grid = el("div", { class: "audit-cards" });
   cards.forEach(function (c) {
     const n = Number(stats[c[0]]) || ((auditData && auditData[c[0]]) || []).length;
@@ -3996,7 +4000,7 @@ async function renderAudit() {
       el("span", { class: "audit-num", text: String(n) }),
       el("span", { class: "audit-label", text: c[1] })
     ]);
-    card.addEventListener("click", function () { auditKind = c[0]; renderAudit(); });
+    card.addEventListener("click", function () { goAudit(c[0]); });
     grid.appendChild(card);
   });
   auditViewEl.appendChild(paneHead("知识库体检", "共 " + (stats.total || 0) + " 篇", false));
@@ -4023,6 +4027,13 @@ async function renderAudit() {
       box.appendChild(head);
       (row.ids || []).forEach(function (idv) { box.appendChild(el("div", { class: "audit-row" }, [el("span", { class: "audit-side", text: idv })])); });
       auditViewEl.appendChild(box);
+    } else if (auditKind === "pending_review") {
+      const open = el("button", { class: "pane-toggle", type: "button", text: "查看手册",
+        "aria-label": "查看手册 " + (row.title || row.id), onclick: function () { goEntry(row.id); } });
+      auditViewEl.appendChild(el("div", { class: "audit-row" }, [
+        el("span", { class: "audit-main", text: row.title || row.id }),
+        el("span", { class: "audit-side", text: row.reason || "" }), open
+      ]));
     } else if (auditKind === "expiring") {
       const days = Number(row.days);
       const known = !isNaN(days);
@@ -8207,9 +8218,11 @@ function parseRoute(raw) {
       system: params.system ? String(params.system) : "",
       status: splitFilterList(params.status)
     };
-    const rawPage = parseInt(params.page, 10);
-    route.page = (rawPage > 1) ? rawPage : 1;
-    route.key = "list|" + route.type + "|" + (route.folder === null ? "\u0000" : route.folder) + "|" + filterKey(route.filter) + "|p" + route.page;
+    route.pinned = params.pinned === "1";
+    route.component = (params.component || "").trim() || null;
+    const rawPage = Number(params.page);
+    route.page = Number.isSafeInteger(rawPage) && rawPage > 1 ? rawPage : 1;
+    route.key = "list|" + route.type + "|" + (route.folder === null ? "\u0000" : route.folder) + "|" + filterKey(route.filter) + "|p" + route.page + "|" + route.pinned + "|" + encodeURIComponent(route.component || "");
     return route;
   }
   if (head === "components") {
@@ -8225,7 +8238,12 @@ function parseRoute(raw) {
     route.key = "components";
     return route;
   }
-  if (head === "audit") { route.view = "audit"; route.key = "audit"; return route; }
+  if (head === "audit") {
+    route.view = "audit";
+    route.auditKind = Object.hasOwn(AUDIT_SECTIONS, params.kind) ? params.kind : "untagged";
+    route.key = "audit|" + route.auditKind;
+    return route;
+  }
   if (head === "todos") { route.view = "todos"; route.key = "todos"; return route; }
   if (head === "entry") {
     route.view = "entry";
@@ -8244,7 +8262,7 @@ function noteRoute(hash) {
   routeKey = parseRoute(next).key;
   lastGoodHash = next;
 }
-function listHash(type, folder, filter, page) {
+function listHash(type, folder, filter, page, pinned, component) {
   const f = cloneFilter(filter);
   const qs = [];
   if (type && type !== "all") { qs.push("type=" + encodeURIComponent(type)); }
@@ -8254,6 +8272,8 @@ function listHash(type, folder, filter, page) {
   if (f.tag) { qs.push("tag=" + encodeURIComponent(f.tag)); }
   if (f.system) { qs.push("system=" + encodeURIComponent(f.system)); }
   if (f.status.length) { qs.push("status=" + encodeURIComponent(f.status.join(","))); }
+  if (pinned) { qs.push("pinned=1"); }
+  if (component) { qs.push("component=" + encodeURIComponent(component)); }
   /* 第 1 页不写 page，保持 #/list?type=... 这类旧链接不变 */
   const p = Number(page) || 1;
   if (p > 1) { qs.push("page=" + p); }
@@ -8270,7 +8290,9 @@ function goList(opts) {
   const folder = o.folder === undefined ? state.folderPath : o.folder;
   const filter = o.filter === undefined ? state.filter : o.filter;
   const page = o.page === undefined ? 1 : (Number(o.page) || 1);
-  const next = listHash(type, folder, filter, page);
+  const pinned = o.pinned === undefined ? pinnedOnly : o.pinned;
+  const component = o.component === undefined ? state.compFilter : o.component;
+  const next = listHash(type, folder, filter, page, pinned, component);
   if (location.hash === next) { applyView({ force: true }); return; }
   try { location.hash = next; } catch (err) { /* 忽略 */ }
 }
@@ -8315,9 +8337,9 @@ function syncRouteChrome(route) {
   markNav(railHomeEl, view === "home");
   markNav(railTodosEl, view === "todos");
   markNav(railAuditEl, view === "audit");
-  markNav(railAllEl, isList && (!uiChip || uiChip === "all"));
+  markNav(railAllEl, isList && !pinnedOnly && (!uiChip || uiChip === "all"));
   markNav($("ui-nav-components"), view === "components" || view === "comp-page");
-  if (railFavEl) { railFavEl.classList.toggle("on", pinnedOnly); }
+  markNav(railFavEl, isList && pinnedOnly);
   if (sideEl) { sideEl.classList.toggle("comp-mode", view === "components" || view === "comp-page"); }
   uiSyncChips();
   Array.prototype.forEach.call(document.querySelectorAll("[data-kb-type]"), function (b) {
@@ -8430,7 +8452,10 @@ async function applyView(opts) {
     uiChip = route.type || "all";
     state.filter = cloneFilter(route.filter);
     state.folderPath = route.folder;
-    state.page = route.page || 1;
+    state.page = route.page;
+    pinnedOnly = route.pinned;
+    state.compFilter = route.component;
+    renderCompChip();
     if (route.folder && parseRoute(prevHash).folder !== route.folder) {
       expandFolderAncestors(route.folder);
     }
@@ -8446,6 +8471,8 @@ async function applyView(opts) {
   } else if (route.view === "comp-page") {
     await showComponentRoute(route.name);
   } else if (route.view === "audit") {
+    if (route.auditKind === "pending_review") { auditData = null; }
+    auditKind = route.auditKind;
     await showAudit();
   } else if (route.view === "todos") {
     await showTodos();
@@ -8519,12 +8546,7 @@ function cycleBackdrop() {
   return next;
 }
 function mnavFav() {
-  if (!pinnedOnly) { togglePinnedOnly(); }
-  if (railFavEl) { railFavEl.classList.add("on"); }
-  /* 底栏是「换到哪个页面」，不是「在页面里再加一层筛选」：进收藏视图清掉漏斗条件 */
-  state.filter = emptyFilter();
-  goList({ type: "all", folder: null, filter: state.filter });
-  syncMnav(currentRoute());
+  goList({ type: "all", folder: null, filter: emptyFilter(), pinned: true, component: null });
   if (mnavNarrow()) { openListDrawer(); }
 }
 function fireMnav(rail, then) {
@@ -8583,6 +8605,9 @@ async function boot() {
     state.folderPath = bootRoute.folder;
     if (bootRoute.folder) { expandFolderAncestors(bootRoute.folder); }
     state.filter = cloneFilter(bootRoute.filter);
+    state.page = bootRoute.page;
+    pinnedOnly = bootRoute.pinned;
+    state.compFilter = bootRoute.component;
   }
   /* 先拿文件夹再拉列表：退化时文件夹接口会改写筛选条件，顺序反了会拉两次 */
   await loadFolders(); await loadList(); await refreshHealth();
@@ -8858,9 +8883,7 @@ function noteTagLink(tag, className) {
     onclick: function (ev) {
       if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) { return; }
       ev.preventDefault();
-      pinnedOnly = false;
-      clearCompFilter();
-      goList({ type: "all", folder: null, filter: { tag } });
+      goList({ type: "all", folder: null, filter: { tag }, pinned: false, component: null });
       if (listPanelMedia()) { closeListDrawer(); openListPanel(); }
       else if (mnavNarrow()) { openListDrawer(); }
     }
