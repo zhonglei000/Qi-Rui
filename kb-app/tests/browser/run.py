@@ -27,7 +27,7 @@ def seed(case):
     })
     assert status == 200, result
     status, result = api.update_entry(case.vault, case.entry_id, {
-        "meta": {"env": "prod", "version": "2.0"},
+        "meta": {"env": "生产 / 华东集群", "version": "Kubernetes 1.33 / containerd 2.0 / Ubuntu 24.04 / build 2026-12"},
     })
     assert status == 200, result
 

@@ -163,19 +163,42 @@ class TestVerifyEndpoint(Base):
         for key in VERIFY_KEYS:
             self.assertEqual(after.get(key), before.get(key))
 
-    def test_unknown_env_rejected(self):
+    def test_environment_supports_custom_scope_and_rejects_multiline(self):
         self.write("rb-1", "runbook", "etcd")
-        status, payload = self.verify("rb-1", env="production")
-        self.assertEqual(status, 400)
-        self.assertEqual(payload["error"], "未知 env")
-        self.assertEqual(payload["field"], "env")
+        status, payload = self.verify("rb-1", env="生产 / 华东集群")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["entry"]["verify_env"], "生产 / 华东集群")
+        for bad in ("", "prod\nlab", "p" * 121):
+            status, payload = self.verify("rb-1", env=bad)
+            self.assertEqual(status, 400)
+            self.assertEqual(payload["field"], "env")
 
     def test_version_too_long_rejected(self):
         self.write("rb-1", "runbook", "etcd")
-        status, payload = self.verify("rb-1", version="v" * 41)
+        status, payload = self.verify("rb-1", version="v" * 121)
         self.assertEqual(status, 400)
         self.assertEqual(payload["field"], "version")
-        self.assertEqual(self.verify("rb-1", version="v" * 40)[0], 200)
+        self.assertEqual(self.verify("rb-1", version="v" * 120)[0], 200)
+
+    def test_quick_verify_records_history_and_preserves_review_due_date(self):
+        version = "Kubernetes 1.33 / containerd 2.0 / Ubuntu 24.04 / build 2026-12"
+        self.write("rb-1", "runbook", "手册", "两行\r\n步骤\r\n",
+                   env="prod", version=version, expires="2027-03-01")
+        before = self.raw("rb-1")
+        status, result = self.verify("rb-1", env="lab", version=version, evidence=["实验结果"])
+        self.assertEqual(status, 200, result)
+        pending = result["runbook"]
+        self.assertTrue(pending["review"]["pending"])
+        self.assertEqual(pending["review"]["reason"], "适用环境变化")
+        self.assertEqual(pending["reviews"][0]["source"], "quick_verify")
+        self.assertEqual(pending["reviews"][0]["evidence"], "实验结果")
+        self.assertEqual(pending["meta"]["expires"], "2027-03-01")
+        status, result = self.verify("rb-1", env="prod", version=version, evidence=["生产结果"])
+        self.assertEqual(status, 200, result)
+        self.assertFalse(result["runbook"]["review"]["pending"])
+        self.assertEqual([r["evidence"] for r in result["runbook"]["reviews"]], ["实验结果", "生产结果"])
+        self.assertEqual(store.split_header_bytes(self.raw("rb-1"))[1],
+                         store.split_header_bytes(before)[1])
 
     def test_evidence_limits(self):
         self.write("rb-1", "runbook", "etcd")

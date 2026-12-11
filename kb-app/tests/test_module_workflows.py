@@ -41,7 +41,7 @@ class ModuleWorkflows(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(entry["meta"]["status"], "verified")
         self.assertEqual(entry["meta"]["expires"], due)
-        self.assertEqual(entry["reviews"][0]["evidence"], payload["evidence"])
+        self.assertEqual(entry["reviews"][-1]["evidence"], payload["evidence"])
         self.assertEqual(entry["body"], before["body"])
         self.assertFalse(entry["review"]["pending"])
         audit = api.audit_report(self.root)[1]

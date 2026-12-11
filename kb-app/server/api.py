@@ -370,7 +370,7 @@ RISK_VALUES = ("low", "medium", "high")
 ENV_VALUES = ("prod", "staging", "lab", "any")
 
 # 契约 §4.19：Runbook 验证入口的入参上限
-VERIFY_VERSION_MAX = 40
+VERIFY_SCOPE_MAX = 120
 VERIFY_EVIDENCE_MAX = 20
 VERIFY_EVIDENCE_CHARS = 200
 
@@ -1008,6 +1008,35 @@ def _verification_snapshot(body, env, version, evidence):
 REVIEW_OUTCOMES = {"verified": "verified", "changes": "draft", "deprecated": "deprecated"}
 
 
+def _verification_text(raw, optional=False):
+    if raw is None and optional:
+        return ""
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value:
+        return "" if optional else None
+    if len(value) > VERIFY_SCOPE_MAX or len(value.splitlines()) != 1:
+        return None
+    return value
+
+
+def _write_runbook_review(root, entry, review, evidence_lines):
+    log = _store.as_list(entry["meta"].get("review_log"))
+    encoded = json.dumps(review, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    patch = {"review_log": [*log, base64.b64encode(encoded).decode("ascii")],
+             "status": REVIEW_OUTCOMES[review["outcome"]]}
+    if "next_review" in review:
+        patch["expires"] = review["next_review"]
+    if review["outcome"] == "verified":
+        patch.update(_verification_snapshot(entry["body"], review["environment"],
+                                            review["version"], evidence_lines))
+    status, result = update_entry(root, entry["id"],
+                                  {"revision": entry["revision"], "meta": patch},
+                                  internal=True)
+    return get_entry(root, entry["id"]) if status == 200 else (status, result)
+
+
 @_store.serialize_entry_write
 def review_runbook(root, entry_id, payload):
     if not isinstance(payload, dict) or not isinstance(payload.get("revision"), str):
@@ -1025,17 +1054,20 @@ def review_runbook(root, entry_id, payload):
         return err(400, "请选择复核结论", "", "outcome")
     review = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
               "outcome": outcome, "revision": entry["revision"]}
-    required = {"reviewer": 80, "evidence": 2000}
-    if outcome == "verified":
-        required.update({"environment": 120, "version": 120})
-    for field, limit in required.items():
+    for field, limit in (("reviewer", 80), ("evidence", 2000)):
         raw = payload.get(field)
         value = raw.strip() if isinstance(raw, str) else ""
         if not value or len(value) > limit:
             return err(400, "请填写复核字段，长度不得超过 %d 字" % limit, "", field)
-        if field in ("environment", "version") and len(value.splitlines()) != 1:
-            return err(400, "验证环境和适用版本须为单行文本", "", field)
         review[field] = value
+    if outcome == "verified":
+        environment = _verification_text(payload.get("environment"))
+        version = _verification_text(payload.get("version"), optional=True)
+        if environment is None:
+            return err(400, "验证环境须为非空单行文本，最多 %d 字" % VERIFY_SCOPE_MAX, "", "environment")
+        if version is None:
+            return err(400, "适用版本须为单行文本，最多 %d 字" % VERIFY_SCOPE_MAX, "", "version")
+        review.update(environment=environment, version=version)
 
     expires = ""
     if outcome != "deprecated":
@@ -1048,18 +1080,8 @@ def review_runbook(root, entry_id, payload):
             return err(400, "下次复核日期必须晚于今天", "", "next_review")
         expires = due.isoformat()
     review["next_review"] = expires
-    log = _store.as_list(entry["meta"].get("review_log"))
-    encoded = json.dumps(review, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    log.append(base64.b64encode(encoded).decode("ascii"))
-    patch = {"review_log": log, "expires": expires, "status": REVIEW_OUTCOMES[outcome]}
-    if outcome == "verified":
-        evidence_lines = [line.strip() for line in review["evidence"].splitlines() if line.strip()]
-        patch.update(_verification_snapshot(entry["body"], review["environment"],
-                                            review["version"], evidence_lines))
-    status, result = update_entry(root, entry_id,
-                                  {"revision": entry["revision"], "meta": patch},
-                                  internal=True)
-    return get_entry(root, entry_id) if status == 200 else (status, result)
+    evidence_lines = [line.strip() for line in review["evidence"].splitlines() if line.strip()]
+    return _write_runbook_review(root, entry, review, evidence_lines)
 
 
 @_store.serialize_entry_write
@@ -1103,7 +1125,7 @@ def _verify_evidence(raw):
         if not isinstance(item, str):
             return None
         text = item.strip()
-        if len(text) > VERIFY_EVIDENCE_CHARS:
+        if len(text) > VERIFY_EVIDENCE_CHARS or len(text.splitlines()) > 1:
             return None
         if text:
             evidence.append(text)
@@ -1115,46 +1137,38 @@ def _verify_evidence(raw):
 @_store.serialize_entry_write
 def verify_entry(root, entry_id, payload):
     """POST /api/entry/<id>/verify：写验证指纹并把 runbook 置为 verified。"""
-    path = _store.find_path(root, entry_id)
-    if not path:
-        return err(404, "条目不存在", entry_id)
+    status, entry = get_entry(root, entry_id)
+    if status != 200:
+        return status, entry
     if not isinstance(payload, dict):
         return err(400, "请求体必须是 JSON 对象", "")
-    try:
-        meta, body = _store.read_entry(path)
-    except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
-        return err(422, "条目解析失败", str(exc))
-    if str(meta.get("type") or "") != "runbook":
+    if entry["meta"].get("type") != "runbook":
         return err(400, "仅 Runbook 支持验证", "")
     if "revision" not in payload:
         return err(428, "复核需要读取时的笔记版本", "", "revision")
-    if payload["revision"] != _store.entry_revision(meta, body):
+    if payload["revision"] != entry["revision"]:
         return err(409, "手册已更新，请重新阅读后验证", "", "revision")
-    env = payload.get("env")
-    if not isinstance(env, str) or env.strip() not in ENV_VALUES:
-        return err(400, "未知 env", "允许: " + ", ".join(ENV_VALUES), "env")
-    raw_version = payload.get("version")
-    if raw_version is None:
-        version = ""
-    elif isinstance(raw_version, str):
-        version = raw_version.strip()
-    else:
-        return err(400, "version 必须是字符串", "", "version")
-    if len(version) > VERIFY_VERSION_MAX:
-        return err(400, "version 过长", "最多 %d 个字符" % VERIFY_VERSION_MAX, "version")
+    env = _verification_text(payload.get("env"))
+    if env is None:
+        return err(400, "验证环境须为非空单行文本，最多 %d 字" % VERIFY_SCOPE_MAX, "", "env")
+    version = _verification_text(payload.get("version"), optional=True)
+    if version is None:
+        return err(400, "适用版本须为单行文本，最多 %d 字" % VERIFY_SCOPE_MAX, "", "version")
     evidence = _verify_evidence(payload.get("evidence"))
     if evidence is None:
         return err(400, "evidence 条目非法",
-                   "最多 %d 条、每条最多 %d 字，且必须是字符串数组"
+                   "最多 %d 条、每条最多 %d 字，且必须是单行字符串数组"
                    % (VERIFY_EVIDENCE_MAX, VERIFY_EVIDENCE_CHARS), "evidence")
 
-    meta["status"] = "verified"
-    meta.update(_verification_snapshot(body, env.strip(), version, evidence))
-    # 先快照旧字节再写盘（不经过 write_entry，避免同一份历史被快照两次）。
-    _store.snapshot_history(root, entry_id, path)
-    _store.atomic_write(path, _store.render_document(meta, body))
-    _index_after_save(root, entry_id)
-    return 200, {"entry": _store.summarize(meta, body, path, os.path.getmtime(path))}
+    review = {"at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+              "outcome": "verified", "revision": entry["revision"], "source": "quick_verify",
+              "environment": env, "version": version, "evidence": "\n".join(evidence)}
+    status, saved = _write_runbook_review(root, entry, review, evidence)
+    if status != 200:
+        return status, saved
+    path = _store.find_path(root, entry_id)
+    return 200, {"entry": _store.summarize(saved["meta"], saved["body"], path, saved["mtime"]),
+                 "runbook": saved}
 
 
 # ------------------------------------------------------ 版本对比（§4.14）

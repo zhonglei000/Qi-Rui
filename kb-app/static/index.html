@@ -699,13 +699,9 @@ https://example.com/article"></textarea>
   <div class="confirm verify-box" role="dialog" aria-modal="true" aria-labelledby="verify-title">
     <h2 id="verify-title">记录一次复核</h2>
     <div class="verify-old" id="verify-old"></div>
-    <label class="verify-fld"><span>环境</span><select id="verify-env">
-      <option value="prod">prod（生产）</option>
-      <option value="staging">staging（预发）</option>
-      <option value="lab">lab（实验）</option>
-      <option value="any">any（不限）</option>
-    </select></label>
-    <label class="verify-fld"><span>适用版本</span><input id="verify-version" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="例如 1.0"></label>
+    <label class="verify-fld"><span>环境</span><input id="verify-env" type="text" maxlength="120" list="verify-environments" autocomplete="off">
+      <datalist id="verify-environments"><option value="prod"><option value="staging"><option value="lab"><option value="any"></datalist></label>
+    <label class="verify-fld"><span>适用版本</span><input id="verify-version" type="text" maxlength="120" autocomplete="off" spellcheck="false" placeholder="例如 1.0"></label>
     <label class="verify-fld"><span>证据（一行一条）</span><textarea id="verify-evidence" rows="5" placeholder="截图、命令输出、复核链接…" spellcheck="false"></textarea></label>
     <p class="verify-err" id="verify-err" hidden role="alert"></p>
     <div class="confirm-actions">

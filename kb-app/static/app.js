@@ -2198,12 +2198,22 @@ function currentMetaValue(cur, key) {
 }
 const REVIEW_LABELS = { verified: "通过复核", changes: "需要修订", deprecated: "停用" };
 
+function announceRunbookReview(entry, outcome) {
+  if (outcome !== "verified") {
+    uiToast("复核已登记", REVIEW_LABELS[outcome]);
+  } else if (entry.review?.pending) {
+    uiToast("已登记，仍待复核", entry.review.reason);
+  } else {
+    uiToast("复核已通过", [entry.review?.verify_env, entry.review?.verify_version].filter(Boolean).join(" · "));
+  }
+}
+
 function showRunbookReview(entry) {
   const log = (entry.reviews || []).slice().reverse().map(function (item) {
     return el("li", {}, [
-      el("strong", { text: String(item.at || "").slice(0, 10) + " · " + item.reviewer + " · " + REVIEW_LABELS[item.outcome] }),
+      el("strong", { text: String(item.at || "").slice(0, 10) + " · " + (item.reviewer || "快捷复核") + " · " + REVIEW_LABELS[item.outcome] }),
       el("p", { text: [item.environment, item.version, item.evidence].filter(Boolean).join(" · ") }),
-      el("small", { text: item.next_review ? "下次复核 " + item.next_review : "已停用" })
+      el("small", { text: item.next_review ? "下次复核 " + item.next_review : item.outcome === "deprecated" ? "已停用" : "" })
     ]);
   });
   const history = el("details", { class: "review-history" }, [
@@ -2215,7 +2225,7 @@ function showRunbookReview(entry) {
   });
   const reviewer = el("input", { required: true, maxlength: 80, autocomplete: "off" });
   const environment = el("input", { required: true, maxlength: 120, value: entry.meta.env || entry.meta.verify_env || "" });
-  const version = el("input", { required: true, maxlength: 120, placeholder: "例如 Kubernetes 1.34", value: entry.meta.version || entry.meta.verify_version || "" });
+  const version = el("input", { maxlength: 120, placeholder: "例如 Kubernetes 1.34", value: entry.meta.version || entry.meta.verify_version || "" });
   const evidence = el("textarea", { required: true, maxlength: 2000, rows: 4 });
   const next = el("input", { type: "date", required: true });
   const now = new Date();
@@ -2227,7 +2237,7 @@ function showRunbookReview(entry) {
   const nextField = field("下次复核", next);
   outcome.addEventListener("change", function () {
     environmentField.hidden = versionField.hidden = outcome.value !== "verified";
-    environment.required = version.required = !versionField.hidden;
+    environment.required = !environmentField.hidden;
     nextField.hidden = outcome.value === "deprecated";
     next.required = !nextField.hidden;
     if (!next.required) { next.value = ""; }
@@ -2243,10 +2253,11 @@ function showRunbookReview(entry) {
     ev.preventDefault();
     save.disabled = true;
     error.textContent = "";
+    const submittedOutcome = outcome.value;
     try {
       const updated = await api("/api/entry/" + encodeURIComponent(entry.id) + "/review", {
         method: "POST", body: {
-          revision: entry.revision, outcome: outcome.value, reviewer: reviewer.value,
+          revision: entry.revision, outcome: submittedOutcome, reviewer: reviewer.value,
           environment: environment.value, version: version.value,
           evidence: evidence.value, next_review: next.value
         }
@@ -2259,9 +2270,9 @@ function showRunbookReview(entry) {
         renderPanel();
         loadHistory();
       }
+      announceRunbookReview(updated, submittedOutcome);
       if (viewMode === "audit") { await renderAudit(); }
       await loadList();
-      flash("复核已登记");
     } catch (err) {
       error.textContent = err.message;
     } finally { save.disabled = false; }
@@ -2873,11 +2884,7 @@ function openVerifyModal() {
   const meta = cur.meta || {};
   const envSel = $("verify-env"), verInput = $("verify-version");
   const evInput = $("verify-evidence"), oldBox = $("verify-old");
-  const envs = ["prod", "staging", "lab", "any"];
-  let env = String(meta.env || "").trim().toLowerCase();
-  if (envs.indexOf(env) < 0) { env = String(meta.verify_env || "").trim().toLowerCase(); }
-  if (envs.indexOf(env) < 0) { env = "prod"; }
-  if (envSel) { envSel.value = env; }
+  if (envSel) { envSel.value = String(meta.env || meta.verify_env || "prod"); }
   if (verInput) { verInput.value = String(meta.version || meta.verify_version || ""); }
   if (evInput) { evInput.value = ""; }
   showVerifyErr("");
@@ -2921,11 +2928,12 @@ function closeVerifyModal(restoreFocus) {
 
 async function submitVerify() {
   const cur = state.current;
-  if (!cur || cur.id !== verifyTarget?.id) { closeVerifyModal(); return; }
+  const target = verifyTarget;
+  if (!cur || cur.id !== target?.id) { closeVerifyModal(); return; }
   const env = String(($("verify-env") || {}).value || "").trim();
   const version = String(($("verify-version") || {}).value || "").trim();
   const raw = String(($("verify-evidence") || {}).value || "");
-  if (version.length > 40) { showVerifyErr("适用版本最多 40 个字符（当前 " + version.length + " 个）。"); return; }
+  if (!env) { showVerifyErr("请填写验证环境。"); return; }
   const lines = raw.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
   if (lines.length > 20) { showVerifyErr("证据最多 20 条，当前 " + lines.length + " 条。"); return; }
   for (let i = 0; i < lines.length; i++) {
@@ -2936,24 +2944,18 @@ async function submitVerify() {
   if (btn) { btn.disabled = true; btn.textContent = "提交中…"; }
   try {
     const res = await api("/api/entry/" + encodeURIComponent(cur.id) + "/verify", {
-      method: "POST", body: { env, version, evidence: lines, revision: verifyTarget.revision }
+      method: "POST", body: { env, version, evidence: lines, revision: target.revision }
     });
-    const entry = (res && res.entry) || null;
-    if (entry && state.current === cur) {
-      cur.meta = entry.meta || cur.meta;
-      cur.body = entry.body || cur.body;
-      const m = cur.meta || {};
-      cur.review = {
-        pending: false, reason: "",
-        verified_at: m.verify_at || "", verify_env: m.verify_env || "",
-        verify_version: m.verify_version || ""
-      };
-    }
-    try { await refreshCurrentEntry(); } catch (e) { /* 用本地已更新的复核态兜底 */ }
+    const updated = res.runbook;
     auditData = null;
-    closeVerifyModal(false);
-    renderRead(); renderPanel(); uiRenderInfo(); loadChain();
-    uiToast("已记录复核", "环境 " + env + " · 版本 " + (version || "未填"));
+    if (verifyTarget === target) { closeVerifyModal(false); }
+    if (state.current === cur) {
+      state.current = updated;
+      if (state.mode === "read") {
+        renderRead(); renderPanel(); uiRenderInfo(); loadChain(); loadHistory();
+      }
+    }
+    announceRunbookReview(updated, "verified");
     await loadList();
   } catch (err) {
     const detail = err && err.payload && err.payload.detail;
