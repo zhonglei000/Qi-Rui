@@ -149,6 +149,27 @@ class TestSessionStore(SessionCase):
         sent = json.dumps(self.fake.calls[-1]["messages"], ensure_ascii=False)
         self.assertNotIn("exampleHistorySecret", sent)
 
+    def test_explicit_history_does_not_fall_back_to_saved_context(self):
+        first = self.ask(QUESTION + " 旧工单标记")
+        sid = first["session_id"]
+        blank = self.ask(QUESTION + " 显式清空", sid=sid, history=[])
+        self.assertEqual(blank["session_id"], sid)
+        self.assertEqual(blank["history_turns"], 0)
+        supplied = self.ask(QUESTION, sid=sid, history=[{"q": "本地工单标记"}])
+        self.assertEqual(supplied["history_turns"], 1)
+        sent = json.dumps(self.fake.calls[-1]["messages"], ensure_ascii=False)
+        self.assertIn("本地工单标记", sent)
+        self.assertNotIn("旧工单标记", sent)
+        self.assertNotIn("显式清空", sent)
+
+        new = self.ask(QUESTION + " 新工单标记", history=[])
+        self.assertNotEqual(new["session_id"], sid)
+        self.assertEqual(new["turn"], 1)
+        resumed = self.ask(QUESTION, sid=sid)
+        self.assertEqual(resumed["session_id"], sid)
+        self.assertTrue(any("旧工单标记" in text for text in self.fake.history_messages()))
+        self.assertFalse(any("新工单标记" in text for text in self.fake.history_messages()))
+
     def test_seven_turns_keep_latest_six(self):
         sid = ""
         for index in range(7):
@@ -230,18 +251,33 @@ class TestCiteBinding(SessionCase):
         self.assertEqual(body["reason"], "引用的源笔记已删除")
         self.assertEqual(body["invalid_cites"], 1)
 
-    def test_partial_invalid_keeps_live_cite(self):
-        self.add("2026-11-05-net", "网络抖动", "网络抖动 磁盘 inode 打满 写入失败")
-        self.ask()  # 先建索引，让删掉的条目仍留在 FTS 里（模拟真实陈旧索引）
-        os.unlink(store.find_path(self.root, "2026-11-04-disk"))
-        self.fake.reply = {"answer": "还有一条活着的依据",
-                           "cites": [{"id": ENTRY, "seq": 1},
-                                     {"id": "2026-11-05-net", "seq": 2}]}
-        body = self.ask()
-        self.assertFalse(body["refused"])
-        self.assertEqual([cite["id"] for cite in body["cites"]], ["2026-11-05-net"])
-        self.assertEqual(body["invalid_cites"], 1)
-        self.assertTrue(body["cites"][0]["alive"])
+    def test_rejects_answer_when_one_of_two_cited_sources_changes_or_disappears(self):
+        peer = self.add("2026-11-05-net", "网络抖动", "网络抖动 磁盘 inode 打满 写入失败")
+        self.fake.reply = {"answer": "旧阈值 95%，同时检查网络抖动",
+                           "cites": [{"id": ENTRY, "seq": 1}, {"id": peer, "seq": 2}]}
+        for change in ("none", "edit", "delete"):
+            with self.subTest(change=change):
+                self.add()
+                def answer_with_change(*args, **kwargs):
+                    if change == "edit":
+                        self.add(body="磁盘 inode 打满 写入失败，阈值改为 70%")
+                    if change == "delete":
+                        os.unlink(store.find_path(self.root, ENTRY))
+                    return self.fake(*args, **kwargs)
+
+                with mock.patch.object(client, "chat", answer_with_change):
+                    result = self.ask()
+
+                if change == "none":
+                    self.assertFalse(result["refused"])
+                    self.assertEqual(len(result["cites"]), 2)
+                else:
+                    self.assertTrue(result["refused"])
+                    self.assertEqual(result["answer"], "")
+                    self.assertEqual(result["cites"], [])
+                    self.assertEqual(result["invalid_cites"], 1)
+                    self.assertIn("重新提问", result["reason"])
+                    self.assertEqual(self.read_session(result["session_id"])["turns"][-1]["answer"], "")
 
 
 class TestMissingSlots(SessionCase):

@@ -5296,10 +5296,9 @@ function aiSessionStore(sid) {
     else { localStorage.removeItem(AI_SID_KEY); }
   } catch (err) { /* 隐私模式下不可写：退化成仅本页内存 */ }
 }
-function aiAskBody(q, mode) {
+function aiAskBody(q, mode, sid = aiSessionId()) {
   const body = { q: q };
   if (mode) { body.mode = mode; }
-  const sid = aiSessionId();
   if (sid) { body.session_id = sid; }
   return body;
 }
@@ -5337,14 +5336,19 @@ async function refreshCitationLabels() {
     checks.forEach(({paint}) => paint("unknown"));
   }
 }
-function aiVersionedCite(cite, className) {
+function aiVersionedCite(cite, className, detail = "") {
   const title = String(cite.title || cite.id);
   const version = String(cite.version || "").slice(0, 8);
   const label = title + (version ? " v" + version : "");
   const chip = el("button", { class: className, type: "button" });
   const paint = function (status) {
     const reason = AI_CITE_STATUS[status];
-    chip.textContent = label + " · " + reason;
+    if (detail) {
+      chip.replaceChildren(el("span", { class: "t", text: label }),
+        el("span", { class: "m", text: detail + " · " + reason }));
+    } else {
+      chip.textContent = label + " · " + reason;
+    }
     chip.dataset.citeStatus = status;
     chip.title = reason + (status === "changed" ? "，点击打开当前笔记" : "");
   };
@@ -5862,23 +5866,14 @@ function w1EvEl(pass, no) {
   det.setAttribute("data-no", String(no));
   const sum = el("summary", { class: "w1-ev-sum" });
   sum.appendChild(el("span", { class: "w1-ev-no", text: (no < 10 ? "0" : "") + no }));
-  const t = el("button", { class: "w1-ev-t", type: "button", title: "打开这篇笔记", text: "《" + (pass.title || pass.id || "未命名") + "》" });
-  t.addEventListener("click", function (ev) {
-    ev.preventDefault(); ev.stopPropagation();
-    if (window.innerWidth <= 900) { closeAsk(); }
-    selectEntry(pass.id);
-  });
-  sum.appendChild(t);
+  sum.appendChild(el("span", { class: "w1-ev-t", text: "《" + (pass.title || pass.id || "未命名") + "》" }));
   const chars = String(pass.text || "").replace(/\s/g, "").length;
   sum.appendChild(el("span", { class: "w1-ev-m", text: "段 " + no + " · " + w1Fmt(chars) + " 字" }));
   sum.appendChild(el("span", { class: "w1-ev-c", text: "▾", "aria-hidden": "true" }));
   det.appendChild(sum);
   const body = el("div", { class: "w1-ev-b" });
   body.appendChild(el("p", { class: "w1-ev-x", text: String(pass.text || "").trim() || "（这一段没有正文）" }));
-  body.appendChild(el("button", {
-    class: "w1-ev-go", type: "button", text: "在笔记中打开 →",
-    onclick: function () { if (window.innerWidth <= 900) { closeAsk(); } selectEntry(pass.id); }
-  }));
+  if (pass.id) { body.appendChild(aiVersionedCite(pass, "w1-ev-go")); }
   det.appendChild(body);
   return det;
 }
@@ -6022,7 +6017,7 @@ async function runAsk() {
   let data = null, errText = "";
   try {
     const askBody = aiAskBody(q);
-    askBody.history = recentAiHistory(ai.thread);
+    if (ai.thread.length || !askBody.session_id) { askBody.history = recentAiHistory(ai.thread); }
     data = await api("/api/ai/ask", { method: "POST", body: askBody });
   } catch (err) {
     errText = aiErrText(err);
@@ -9337,6 +9332,7 @@ const wbk = {
   mode: "qa",
   busy: false,
   pendingQ: "",
+  pendingSession: "",
   midTop: 0,
   logTop: 0,
   store: { v: 1, active: "", list: [] }
@@ -9377,6 +9373,7 @@ function wbkLoad() {
         title: String(it.title || "新对话"),
         mode: WB_MODES[it.mode] ? it.mode : "qa",
         at: Number(it.at) || Date.now(),
+        serverSid: typeof it.serverSid === "string" ? it.serverSid : "",
         thread: Array.isArray(it.thread) ? it.thread.slice(-60) : []
       });
     });
@@ -9398,7 +9395,7 @@ function wbkSave() {
   return false;
 }
 function wbkNewSession() {
-  const s = { id: wbkId(), title: "新对话", mode: wbk.mode, at: Date.now(), thread: [] };
+  const s = { id: wbkId(), title: "新对话", mode: wbk.mode, at: Date.now(), serverSid: "", thread: [] };
   wbk.store.list.unshift(s);
   if (wbk.store.list.length > WB_MAX) { wbk.store.list.length = WB_MAX; }
   wbk.store.active = s.id;
@@ -9465,7 +9462,8 @@ function wbkRenderThread() {
   head.appendChild(el("p", { class: "wb-thread-m", text: th.length ? th.length + " 条对话 · 最近 " + wbkFmtTime(s.at) : "还没有提问" }));
   wbThreadEl.appendChild(head);
 
-  if (!th.length && !wbk.busy) {
+  const pending = wbk.busy && wbk.pendingSession === s.id;
+  if (!th.length && !pending) {
     const empty = el("div", { class: "w1-empty" });
     empty.appendChild(el("p", { class: "w1-kicker", text: "工作台" }));
     empty.appendChild(el("p", { class: "w1-empty-t", text: "问一句，答案按步骤展开" }));
@@ -9519,7 +9517,7 @@ function wbkRenderThread() {
     wbThreadEl.appendChild(turn);
   });
 
-  if (wbk.busy) {
+  if (pending) {
     const box = el("div", { class: "ai-turn w1-turn" });
     box.appendChild(el("p", { class: "w1-q", text: wbk.pendingQ }));
     const a = el("div", { class: "w1-a" });
@@ -9562,16 +9560,10 @@ function wbkRenderCtx() {
   wbCtxEl.appendChild(el("p", { class: "wb-ctx-h2", text: "命中的原文 · " + ps.length + " 段" }));
   if (!ps.length) { wbCtxEl.appendChild(el("p", { class: "wb-ctx-empty", text: "后端这次没有返回原文段落。" })); }
   ps.forEach(function (p, i) {
+    if (!p.id) { return; }
     const no = wbkSeqOf(d, p.id) || (i + 1);
-    const b = el("button", { class: "wb-ctx-src", type: "button", title: "在笔记中打开" });
-    b.appendChild(el("span", { class: "t", text: "《" + String(p.title || p.id) + "》" }));
     const chars = String(p.text || "").replace(/\s/g, "").length;
-    b.appendChild(el("span", { class: "m", text: "段 " + no + " · " + w1Fmt(chars) + " 字 · 在笔记中打开 →" }));
-    b.addEventListener("click", function () {
-      wbkClose(true);
-      selectEntry(p.id);
-    });
-    wbCtxEl.appendChild(b);
+    wbCtxEl.appendChild(aiVersionedCite(p, "wb-ctx-src", "段 " + no + " · " + w1Fmt(chars) + " 字"));
   });
   if (srcs.length) {
     wbCtxEl.appendChild(el("p", { class: "wb-ctx-h2", text: "来源 · " + srcs.length + " 篇" }));
@@ -9631,21 +9623,23 @@ async function wbkSend() {
   const observation = observationInput?.value.trim() || "";
   if (wbInputEl) { wbInputEl.value = ""; }
   wbk.busy = true;
+  wbk.pendingSession = s.id;
   wbk.pendingQ = q;
   wbkRenderThread();
   let data = null;
   let errText = "";
   try {
-    const askBody = aiAskBody(q, mode);
+    const askBody = aiAskBody(q, mode, s.serverSid || "");
     askBody.history = recentAiHistory(s.thread);
     if (observation) { askBody.observation = observation; }
     data = await api("/api/ai/ask", { method: "POST", body: askBody });
   } catch (err) {
     errText = aiErrText(err);
   }
-  aiRememberSession(data);
+  if (data?.session_id) { s.serverSid = data.session_id; }
   if (data && observationInput?.value.trim() === observation) { observationInput.value = ""; }
   wbk.busy = false;
+  wbk.pendingSession = "";
   wbk.pendingQ = "";
   s.thread.push(data ? { q: q, d: data, mode: mode, at: Date.now() } : { q: q, err: errText, mode: mode, at: Date.now() });
   s.thread = s.thread.slice(-60);
@@ -9689,10 +9683,10 @@ function wbkOpen() {
   if (!wbEl) { return; }
   wbk.midTop = midEl ? midEl.scrollTop : 0;
   wbk.logTop = aiLogEl ? aiLogEl.scrollTop : 0;
-  wbkLoad();
-  if (!wbk.store.list.length) { wbkNewSession(); }
+  if (!wbk.busy) { wbkLoad(); }
+  const firstWorkbenchSession = !wbk.store.list.length;
   const s = wbkActive();
-  if (!s.thread.length && ai && Array.isArray(ai.thread) && ai.thread.length) {
+  if (firstWorkbenchSession && Array.isArray(ai.thread) && ai.thread.length) {
     s.thread = ai.thread.map(function (t) { return { q: t.q, d: t.d, err: t.err, at: Date.now() }; });
     if (!s.title || s.title === "新对话") { s.title = String(s.thread[0].q || "").slice(0, 24) || "新对话"; }
     wbkSave();

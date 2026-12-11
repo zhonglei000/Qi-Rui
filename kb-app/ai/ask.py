@@ -158,9 +158,11 @@ def _evidence(root, hits, question):
     return "\n".join(blocks), passages
 
 
-def _normalize_cites(raw, allowed_ids):
+def _normalize_cites(raw):
+    if not isinstance(raw, list):
+        return []
     cites = []
-    for item in raw or []:
+    for item in raw:
         if isinstance(item, dict):
             entry_id = str(item.get("id") or "").split("#", 1)[0].strip()
             seq = item.get("seq")
@@ -169,7 +171,7 @@ def _normalize_cites(raw, allowed_ids):
             seq = None
         else:
             continue
-        if entry_id not in allowed_ids:
+        if not entry_id:
             continue
         cite = {"id": entry_id}
         if isinstance(seq, int):
@@ -245,9 +247,9 @@ def _bind_cites(root, cites, passages):
     kept, invalid = [], 0
     snapshots = {item["id"]: item for item in passages}
     for cite in cites:
-        bound = _binding(root, cite["id"])
         snapshot = snapshots.get(cite["id"])
-        if not bound["alive"] or not snapshot or bound["version"] != snapshot["version"]:
+        bound = _binding(root, cite["id"]) if snapshot else None
+        if not bound or not bound["alive"] or bound["version"] != snapshot["version"]:
             invalid += 1
             continue
         stable = {key: snapshot[key] for key in ("id", "title", "version", "mtime", "revision")}
@@ -383,7 +385,9 @@ def handle(root, payload):
     observation = payload.get("observation", "")
     if not isinstance(observation, str) or len(observation) > MAX_OBSERVATION:
         return 400, {"error": "现场文本最多 %d 字" % MAX_OBSERVATION, "field": "observation"}
-    payload_history = _history(payload)
+    explicit_history = "history" in payload
+    if explicit_history and not isinstance(payload["history"], list):
+        return 400, {"error": "history 必须是数组", "field": "history"}
     if not question:
         return 400, {"error": "缺少查询词", "detail": "", "field": "q"}
     mode = _mode(payload)
@@ -398,15 +402,13 @@ def handle(root, payload):
     sid = sid_in if session_data else session.new_id()
     turn_no = int(session_data["turn"]) + 1 if session_data else 1
     session_turns = list((session_data or {}).get("turns") or [])[-MAX_HISTORY_TURNS:]
-    # 显式 history（前端每轮带上最近 4 轮）优先；没有会话 id 的老客户端退回会话存档
-    history = payload_history or [
-        {"q": str(turn.get("q") or "")[:500],
-         "answer": str(turn.get("answer") or "")[:750]}
-        for turn in session_turns if str(turn.get("q") or "").strip()
-    ]
-    # 会话存档另有「上文问题/上文结论/上文条目」块：作为独立 system 消息送出，
-    # 2000 字预算装不下的最旧轮次直接丢（history_turns 回填实际带上几轮）。
-    history_texts, history_turns = _history_texts(session_data)
+    # 显式空历史同样有效，不能再注入相同 session_id 下的旧上下文。
+    if explicit_history:
+        history = _history(payload)
+        history_texts, history_turns = [], len(history)
+    else:
+        history = _history({"history": session_turns})
+        history_texts, history_turns = _history_texts(session_data)
 
     from search import search as do_search
 
@@ -487,8 +489,7 @@ def handle(root, payload):
             "sent_chars": sent_chars, "redacted": stats["redacted"],
             "missing": _missing(question), "invalid_cites": 0})
 
-    allowed = {passage["id"] for passage in passages}
-    cites = _normalize_cites(parsed.get("cites"), allowed)
+    cites = _normalize_cites(parsed.get("cites"))
     answer = str(parsed.get("answer") or "").strip()
     if not cites or not answer:
         return _record(root, sid, turn_no, history_turns, question, {
@@ -498,15 +499,13 @@ def handle(root, payload):
             "sent_chars": sent_chars, "redacted": stats["redacted"],
             "missing": _missing(question), "invalid_cites": 0})
 
-    # 引用必须指向「此刻仍在」的源笔记版本：已删除的条目不能继续当依据
+    # 答案是整体，去掉一条引用不会去掉依赖该引用的结论。
     kept, invalid = _bind_cites(root, cites, passages)
-    invalid += sum(cite["id"] not in allowed for cite in
-                   _normalize_cites(parsed.get("cites"), {hit["id"] for hit in hits}))
-    if not kept:
+    if invalid:
         return _record(root, sid, turn_no, history_turns, question, {
             "answer": "", "cites": [], "refused": True,
-            "reason": ("引用的源笔记已删除" if all(not _binding(root, c["id"])["alive"] for c in cites)
-                       else "引用的源笔记已更新，请重新提问"), "invalid_cites": invalid,
+            "reason": "部分或全部引用来源已更新、删除或无法核验，请重新提问",
+            "invalid_cites": invalid,
             "sources": _sources(root, hits), "passages": passages, "mode": mode,
             "sent_chars": sent_chars, "redacted": stats["redacted"],
             "missing": _missing(question)})
