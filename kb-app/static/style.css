@@ -1681,6 +1681,68 @@ html[data-bg="night"] .code-bar { background: #14171a; border-color: #272b30; }
 .ed-split[data-mode="split"] .ed-preview .body { font-size: 15.5px; }
 .ed-split[data-mode="preview"] { height: calc(100vh - 168px); }
 
+/* Typora 式 Markdown：默认行内渲染，光标所在块显示原始标记。 */
+.ed-split[data-mode="live"],
+.ed-split[data-mode="source"] {
+  display: block;
+  height: calc(100dvh - 168px);
+  min-height: 360px;
+  border-top: 1px solid var(--line-c);
+}
+.ed-split[data-mode="live"] .cm-host,
+.ed-split[data-mode="source"] .cm-host {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.ed-split[data-mode="live"] .cm-scroller { font-family: inherit; }
+.ed-split[data-mode="live"] .cm-content {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 28px clamp(20px, 5vw, 72px) 90px;
+  font-size: 16px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ed-split[data-mode="source"] .cm-scroller,
+.ed-split[data-mode="source"] .cm-content { font-family: var(--mono); }
+.ed-split[data-mode="source"] .cm-content { padding: 22px 28px 80px; font-size: 14px; line-height: 1.75; }
+.ed-split[data-mode="live"] .cm-gutters { display: none; }
+.ed-split[data-mode="live"] .cm-activeLine { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.cm-host .cm-md-heading { font-weight: 700; line-height: 1.4; }
+.cm-host .cm-md-h1 { font-size: 2em; }
+.cm-host .cm-md-h2 { font-size: 1.65em; }
+.cm-host .cm-md-h3 { font-size: 1.35em; }
+.cm-host .cm-md-h4 { font-size: 1.16em; }
+.cm-host .cm-md-h5, .cm-host .cm-md-h6 { font-size: 1.05em; }
+.cm-host .cm-md-strong { font-weight: 700; }
+.cm-host .cm-md-emphasis { font-style: italic; }
+.cm-host .cm-md-strike { text-decoration: line-through; color: var(--text-3); }
+.cm-host .cm-md-link { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.cm-host .cm-md-inline-code { padding: .12em .38em; border: 1px solid var(--line-c); border-radius: 4px; background: var(--bg-2); font-family: var(--mono); font-size: .88em; }
+.cm-host .cm-md-quote { border-left: 3px solid var(--accent); color: var(--text-2); }
+.cm-host .cm-md-list { color: var(--accent); }
+.cm-host .cm-md-list-marker { display: inline-block; min-width: 1.5em; margin-right: .25em; color: var(--accent); font-weight: 600; text-align: right; }
+.cm-host .cm-md-code-line { background: var(--bg-2); font-family: var(--mono); font-size: .9em; }
+.cm-host .cm-md-code-fence { min-height: .65em; background: var(--bg-2); }
+.cm-host .cm-md-hr-line { height: 1.2em; }
+.cm-host .cm-md-hr-line::after { content: ""; display: block; position: relative; top: .6em; border-top: 1px solid var(--line-c); }
+.ed-split[data-mode="live"] .ed-preview,
+.ed-split[data-mode="source"] .ed-preview { display: none; }
+#cm-host[hidden] { display: none !important; }
+.ed-split[data-mode="live"] .cm-host,
+.ed-split[data-mode="source"] .cm-host { display: block; }
+.ed-split[data-mode="preview"] .cm-host { display: none; }
+@media (max-width: 768px) {
+  .ed-split[data-mode="live"], .ed-split[data-mode="source"] { height: calc(100dvh - 190px); min-height: 300px; }
+  .ed-split[data-mode="live"] .cm-content { padding: 22px 18px 72px; font-size: 15px; }
+  .ed-split[data-mode="source"] .cm-content { padding: 18px 14px 72px; }
+  .ed-modes { overflow-x: auto; max-width: 62vw; }
+  .ed-mode { white-space: nowrap; }
+}
+
 /* S42 · 手机端适配（375–430 为主，兼顾 768 平板竖屏） */
 @media (max-width: 768px) {
   :root { --topbar: 52px; }

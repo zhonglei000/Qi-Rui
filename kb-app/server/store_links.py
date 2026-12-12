@@ -9,6 +9,7 @@ from . import store  # 循环 import：store 的属性只在调用时读取
 
 WIKI_RE = re.compile(r"\[\[([^\[\]\n]+)\]\]")
 BACKLINK_LIMIT = 500
+BACKLINK_BODY_BUDGET = 32 * 1024 * 1024
 BT = chr(96)
 FENCE_RE = re.compile("^\\s*(" + BT * 3 + "|~~~)")
 CODE_SPAN_RE = re.compile(BT + "[^" + BT + "\n]*" + BT)
@@ -95,6 +96,81 @@ def outgoing_links(root, entry_id, body):
         else:
             items.append({"id": target, "title": target, "exists": False})
     return items
+
+
+def entry_link_snapshot(root, entry_id, body, limit=BACKLINK_LIMIT,
+                        body_budget=BACKLINK_BODY_BUDGET):
+    """一次扫描构建出链、反链和 front-matter 索引，限制反链正文内存。
+
+    标题/id 索引读取全库 front-matter；反链只扫描前 limit 篇，且正文总量不超过
+    body_budget。超出任一上限会返回 degraded=True，避免在小内存单人部署上载入整库正文。
+    返回的 index: id -> (path, title, body-or-empty, meta)。
+    """
+    by_id = {}
+    by_title = {}
+    backlink_rows = []
+    body_bytes = 0
+    total = 0
+    degraded = False
+    for path in store.iter_md_files(root):
+        other_id = os.path.basename(path)[:-3]
+        title = other_id
+        meta = {}
+        note_body = ""
+        in_backlink_window = total < limit
+        try:
+            file_size = os.path.getsize(path)
+            read_body = in_backlink_window and body_bytes + file_size <= body_budget
+            if read_body:
+                meta, note_body = store.read_entry(path)
+                body_bytes += file_size
+            else:
+                meta = store.read_meta(path)
+                if in_backlink_window:
+                    degraded = True
+        except (store.StoreError, UnicodeDecodeError, OSError):
+            degraded = True
+            meta = {}
+            note_body = ""
+        title = str(meta.get("title") or other_id)
+        # 图谱和链接解析只需要这些字段；不要把大型 front-matter 扩展字段留在索引里。
+        meta = {"title": title, "type": str(meta.get("type") or ""),
+                "systems": store.as_list(meta.get("systems")),
+                "tags": store.as_list(meta.get("tags"))}
+        by_id[other_id] = (path, title, note_body, meta)
+        by_title.setdefault(title.strip().lower(), other_id)
+        if in_backlink_window:
+            backlink_rows.append((other_id, title, note_body))
+        total += 1
+
+    outgoing = []
+    for target in link_targets(body):
+        resolved = resolve_link(target, by_id, by_title)
+        if resolved:
+            outgoing.append({"id": resolved[0], "title": resolved[1], "exists": True})
+        else:
+            outgoing.append({"id": target, "title": target, "exists": False})
+
+    if total > limit:
+        degraded = True
+    backlinks_result = []
+    for other_id, title, other_body in backlink_rows:
+        if other_id == entry_id or not other_body:
+            continue
+        hits = 0
+        contexts = []
+        for line in (other_body or "").split("\n"):
+            resolved = [resolve_link(raw, by_id, by_title) for raw in link_targets(line)]
+            if any(item and item[0] == entry_id for item in resolved):
+                hits += line.count("[[") or 1
+                if len(contexts) < 2:
+                    stripped = line.strip()
+                    contexts.append(stripped if len(stripped) <= 60 else stripped[:60] + "…")
+        if hits:
+            backlinks_result.append({"id": other_id, "title": title,
+                                     "count": hits, "contexts": contexts})
+    backlinks_result.sort(key=lambda item: (-item["count"], item["id"]))
+    return outgoing, backlinks_result, degraded, by_id
 
 
 def backlinks(root, entry_id, limit=BACKLINK_LIMIT):

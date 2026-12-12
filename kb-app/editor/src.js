@@ -1,27 +1,233 @@
 import { redo, undo } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorState, StateEffect } from "@codemirror/state";
+import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 
+const setEditorMode = StateEffect.define();
+
+class ListMarkerWidget extends WidgetType {
+  constructor(label) { super(); this.label = label; }
+  eq(other) { return other.label === this.label; }
+  toDOM() {
+    const span = document.createElement("span");
+    span.className = "cm-md-list-marker";
+    span.textContent = this.label;
+    return span;
+  }
+}
+
+function addMark(ranges, from, to, className) {
+  if (to > from) ranges.push(Decoration.mark({ class: className }).range(from, to));
+}
+
+function hideSyntax(ranges, from, to) {
+  if (to > from) ranges.push(Decoration.replace({}).range(from, to));
+}
+
+function addInlineDecorations(line, lineFrom, active, ranges) {
+  const text = line;
+  const protectedRanges = [];
+  const markTokens = [];
+
+  const linkPattern = /!?\[([^\]\n]+)\]\(([^)\n]+)\)/g;
+  let match;
+  while ((match = linkPattern.exec(text))) {
+    if (match[0][0] === "!") continue; // 图片语法保持可见，避免隐藏后只剩图片描述。
+    const start = match.index;
+    const labelStart = start + 1;
+    const labelEnd = labelStart + match[1].length;
+    const end = start + match[0].length;
+    protectedRanges.push([start, end]);
+    markTokens.push({ from: labelStart, to: labelEnd, className: "cm-md-link" });
+    if (!active) {
+      hideSyntax(ranges, lineFrom + start, lineFrom + labelStart);
+      hideSyntax(ranges, lineFrom + labelEnd, lineFrom + end);
+    }
+  }
+
+  const codePattern = /`([^`\n]+)`/g;
+  while ((match = codePattern.exec(text))) {
+    const start = match.index, end = start + match[0].length;
+    if (protectedRanges.some(([a, b]) => start < b && end > a)) continue;
+    protectedRanges.push([start, end]);
+    markTokens.push({ from: start + 1, to: end - 1, className: "cm-md-inline-code" });
+    if (!active) {
+      hideSyntax(ranges, lineFrom + start, lineFrom + start + 1);
+      hideSyntax(ranges, lineFrom + end - 1, lineFrom + end);
+    }
+  }
+
+  const patterns = [
+    { re: /(\*\*|__)(.+?)\1/g, cls: "cm-md-strong", edge: 2 },
+    { re: /~~(.+?)~~/g, cls: "cm-md-strike", edge: 2 },
+    { re: /\*([^*\n]+)\*/g, cls: "cm-md-emphasis", edge: 1 },
+    { re: /_([^_\n]+)_/g, cls: "cm-md-emphasis", edge: 1 },
+  ];
+  for (const pattern of patterns) {
+    pattern.re.lastIndex = 0;
+    while ((match = pattern.re.exec(text))) {
+      const start = match.index, end = start + match[0].length;
+      if (protectedRanges.some(([a, b]) => start < b && end > a)) continue;
+      protectedRanges.push([start, end]);
+      markTokens.push({ from: start + pattern.edge, to: end - pattern.edge, className: pattern.cls });
+      if (!active) {
+        hideSyntax(ranges, lineFrom + start, lineFrom + start + pattern.edge);
+        hideSyntax(ranges, lineFrom + end - pattern.edge, lineFrom + end);
+      }
+    }
+  }
+
+  for (const token of markTokens) {
+    addMark(ranges, lineFrom + token.from, lineFrom + token.to, token.className);
+  }
+}
+
+function buildLiveDecorations(view, enabled) {
+  if (!enabled) return Decoration.none;
+  const doc = view.state.doc;
+  const selection = view.state.selection.main;
+  const activeFrom = doc.lineAt(selection.from).number;
+  const activeTo = doc.lineAt(selection.to).number;
+  const activeLine = (number) => number >= activeFrom && number <= activeTo;
+  const ranges = [];
+  let fence = null;
+  let fenceStart = 0;
+  let codeBlocks = [];
+  let block = null;
+
+  for (let number = 1; number <= doc.lines; number += 1) {
+    const line = doc.line(number);
+    const text = line.text;
+    const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
+    if (!fence && fenceMatch) {
+      fence = { char: fenceMatch[1][0], size: fenceMatch[1].length };
+      fenceStart = number;
+      block = { start: number, end: doc.lines };
+      ranges.push(Decoration.line({ class: "cm-md-code-fence" }).range(line.from));
+      continue;
+    }
+    if (fence) {
+      const close = new RegExp("^ {0,3}" + (fence.char === "`" ? "`" : "~") + "{" + fence.size + ",}\\s*$").test(text);
+      if (close) {
+        ranges.push(Decoration.line({ class: "cm-md-code-fence" }).range(line.from));
+        block.end = number;
+        codeBlocks.push(block);
+        fence = null;
+        block = null;
+      } else {
+        ranges.push(Decoration.line({ class: "cm-md-code-line" }).range(line.from));
+      }
+      continue;
+    }
+
+    let contentFrom = line.from;
+    const heading = /^( {0,3})(#{1,6})(?:\s+|$)/.exec(text);
+    if (heading) {
+      const level = heading[2].length;
+      ranges.push(Decoration.line({ class: "cm-md-heading cm-md-h" + level }).range(line.from));
+      contentFrom += heading[0].length;
+      if (!activeLine(number)) hideSyntax(ranges, line.from, contentFrom);
+    } else if (/^( {0,3})(---+|\*\*\*+|___+)\s*$/.test(text)) {
+      ranges.push(Decoration.line({ class: "cm-md-hr-line" }).range(line.from));
+      if (!activeLine(number)) hideSyntax(ranges, line.from, line.to);
+      continue;
+    } else {
+      const quote = /^( {0,3}>\s?)+/.exec(text);
+      if (quote) {
+        ranges.push(Decoration.line({ class: "cm-md-quote" }).range(line.from));
+        contentFrom += quote[0].length;
+        if (!activeLine(number)) hideSyntax(ranges, line.from, contentFrom);
+      } else {
+        const list = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(text);
+        if (list) {
+          ranges.push(Decoration.line({ class: "cm-md-list" }).range(line.from));
+          contentFrom += list[0].length;
+          if (!activeLine(number)) {
+            const marker = /(?:[-+*]|\d+[.)])/.exec(list[0]);
+            const markerFrom = line.from + list[1].length;
+            const label = marker && /^\d/.test(marker[0]) ? marker[0] : "•";
+            if (marker) ranges.push(Decoration.replace({ widget: new ListMarkerWidget(label) })
+              .range(markerFrom, markerFrom + marker[0].length));
+            const spacesFrom = markerFrom + (marker ? marker[0].length : 0);
+            if (contentFrom > spacesFrom) hideSyntax(ranges, spacesFrom, contentFrom);
+          }
+        }
+      }
+    }
+    addInlineDecorations(text.slice(contentFrom - line.from), contentFrom, activeLine(number), ranges);
+  }
+
+  if (fence && block) {
+    block.end = doc.lines;
+    codeBlocks.push(block);
+  }
+  // 未闭合代码块没有结束 fence；其开始标记仍可在活动行编辑，其余位置隐藏。
+  for (const item of codeBlocks) {
+    const active = activeFrom <= item.end && activeTo >= item.start;
+    if (active) continue;
+    const opening = doc.line(item.start);
+    hideSyntax(ranges, opening.from, opening.to);
+    if (item.end !== doc.lines) {
+      const closing = doc.line(item.end);
+      hideSyntax(ranges, closing.from, closing.to);
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+const livePreviewExtension = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.live = true;
+    this.decorations = buildLiveDecorations(view, this.live);
+  }
+  update(update) {
+    let changedMode = false;
+    for (const effect of update.effects) {
+      if (effect.is(setEditorMode)) {
+        this.live = effect.value === "live";
+        changedMode = true;
+      }
+    }
+    if (changedMode || update.docChanged || update.selectionSet || update.viewportChanged) {
+      this.decorations = buildLiveDecorations(update.view, this.live);
+    }
+  }
+}, { decorations: (plugin) => plugin.decorations });
+
 export function createMarkdownEditor(parent, doc, onChange) {
+  let resetting = false;
   const extensions = [
     basicSetup,
     markdown(),
+    livePreviewExtension,
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({
       "aria-label": "Markdown 正文",
       spellcheck: "false",
     }),
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) onChange();
+      if (update.docChanged && !resetting) onChange();
     }),
   ];
   const createState = (text) => EditorState.create({ doc: text, extensions });
   const view = new EditorView({ state: createState(doc), parent });
   return {
     view,
-    reset(text) { view.setState(createState(text)); },
+    reset(text) {
+      const value = String(text ?? "");
+      if (value === view.state.doc.toString()) return;
+      resetting = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: value },
+          selection: { anchor: 0 },
+        });
+      } finally {
+        resetting = false;
+      }
+    },
+    setMode(mode) { view.dispatch({ effects: setEditorMode.of(mode) }); },
     select(anchor, head) {
       view.dispatch({ selection: { anchor, head }, scrollIntoView: true });
     },
