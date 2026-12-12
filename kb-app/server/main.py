@@ -922,7 +922,17 @@ def main(argv=None):
     parser.add_argument("--host", default=os.environ.get("KB_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("KB_PORT", "8481")))
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--check-config", action="store_true", help="只检查启动配置，不启动 HTTP 服务")
     args = parser.parse_args(argv)
+
+    problems = security.validate_startup_configuration()
+    if problems:
+        for problem in problems:
+            log("FATAL startup preflight: %s" % problem)
+        return 1
+    if args.check_config:
+        log("startup preflight: ok")
+        return 0
 
     vault = store.vault_root()
     try:
@@ -931,8 +941,9 @@ def main(argv=None):
         log("WARN vault 不可写，转为只读模式: %s" % exc)
 
     server = build_server(args.host, args.port, vault, max(1, min(4, args.workers)))
-    log("ops-kb 0.1 listening on http://%s:%d vault=%s workers=%d"
-        % (args.host, args.port, vault, server.max_workers))
+    version = os.environ.get("KB_VERSION", "0.1")
+    log("ops-kb %s listening on http://%s:%d vault=%s workers=%d"
+        % (version, args.host, args.port, vault, server.max_workers))
     try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:

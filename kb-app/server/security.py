@@ -21,9 +21,9 @@ import time
 import urllib.parse
 
 # ---------------------------------------------------------------- 路径常量
-SECRET_DIR = "/etc/kb"
-PASSWORD_FILE = os.path.join(SECRET_DIR, "app.password")
-SESSION_SECRET_FILE = os.path.join(SECRET_DIR, "session.secret")
+SECRET_DIR = os.environ.get("KB_SECRET_DIR", "/etc/kb")
+PASSWORD_FILE = os.environ.get("KB_PASSWORD_FILE", os.path.join(SECRET_DIR, "app.password"))
+SESSION_SECRET_FILE = os.environ.get("KB_SESSION_SECRET_FILE", os.path.join(SECRET_DIR, "session.secret"))
 # TOTP 在启用时才写入，必须落在服务可写的状态目录（/etc/kb 在 systemd 下只读）
 STATE_DIR = "/var/lib/kb"
 TOTP_SECRET_FILE = os.path.join(STATE_DIR, "totp.secret")
@@ -113,8 +113,33 @@ def read_password():
 
 
 def session_secret():
-    """cookie 签名密钥；文件不存在时沿用旧的兜底值（不改现状可用性）。"""
-    return _read_secret_file(SESSION_SECRET_FILE).encode("utf-8") or b"kb-fallback-secret"
+    """读取 cookie 签名密钥；缺失或过短时拒绝服务，绝不退回固定密钥。"""
+    secret = _read_secret_file(SESSION_SECRET_FILE).encode("utf-8")
+    if len(secret) < 32:
+        raise RuntimeError(
+            "%s 缺失或长度不足（至少 32 字节）；请生成独立随机密钥后重启服务"
+            % SESSION_SECRET_FILE
+        )
+    return secret
+
+
+def validate_startup_configuration():
+    """启动前检查必需凭据，不回显任何密钥或密码内容。"""
+    problems = []
+    if not read_password():
+        problems.append("%s 不存在或为空" % PASSWORD_FILE)
+    try:
+        session_secret()
+    except RuntimeError as exc:
+        problems.append(str(exc))
+    for path in (PASSWORD_FILE, SESSION_SECRET_FILE):
+        try:
+            mode = os.stat(path).st_mode & 0o777
+        except OSError:
+            continue
+        if mode & 0o077:
+            problems.append("%s 权限过宽（当前 %04o，建议 0600）" % (path, mode))
+    return problems
 
 
 def ct_equal(given, expected):
