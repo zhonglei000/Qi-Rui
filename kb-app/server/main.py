@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -25,6 +26,7 @@ if BASE_DIR not in sys.path:
 from server import api  # noqa: E402
 from server import security  # noqa: E402
 from server import store  # noqa: E402
+from server.version import current_version  # noqa: E402
 RESUME_RE = re.compile(r"^/api/batch/([^/]+)/resume$")
 BATCH_RE = re.compile(r"^/api/batch/([^/]+)$")
 
@@ -889,7 +891,8 @@ class Handler(BaseHTTPRequestHandler):
 class BoundedServer(ThreadingHTTPServer):
     """最多 max_workers 个并发请求线程（契约 §8）。"""
 
-    daemon_threads = True
+    # Let graceful shutdown wait for active requests before the vault is snapshotted.
+    daemon_threads = False
     allow_reuse_address = True
 
     def __init__(self, address, handler, max_workers=4):
@@ -914,6 +917,7 @@ class BoundedServer(ThreadingHTTPServer):
 
 def build_server(host, port, vault, max_workers=4):
     Handler.vault = vault
+    Handler.server_version = "Qi-Rui/" + current_version()
     return BoundedServer((host, port), Handler, max_workers=max_workers)
 
 
@@ -924,6 +928,9 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--check-config", action="store_true", help="只检查启动配置，不启动 HTTP 服务")
     args = parser.parse_args(argv)
+
+    # Load the version shipped beside this source tree unless explicitly overridden.
+    os.environ.setdefault("KB_VERSION", current_version())
 
     problems = security.validate_startup_configuration()
     if problems:
@@ -941,13 +948,18 @@ def main(argv=None):
         log("WARN vault 不可写，转为只读模式: %s" % exc)
 
     server = build_server(args.host, args.port, vault, max(1, min(4, args.workers)))
-    version = os.environ.get("KB_VERSION", "0.1")
+    version = current_version()
     log("ops-kb %s listening on http://%s:%d vault=%s workers=%d"
         % (version, args.host, args.port, vault, server.max_workers))
+
+    def shutdown_handler(signum, _frame):
+        log("shutdown signal %s; draining active requests" % signum)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, shutdown_handler)
+    signal.signal(signal.SIGINT, shutdown_handler)
     try:
         server.serve_forever(poll_interval=0.2)
-    except KeyboardInterrupt:
-        pass
     finally:
         server.server_close()
     return 0

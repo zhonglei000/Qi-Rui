@@ -14,6 +14,7 @@ import urllib.parse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from server import store  # noqa: E402
+from backup_crypto import decrypt_archive  # noqa: E402
 
 
 def index_path():
@@ -25,14 +26,11 @@ def open_backup(path, workdir):
         key = os.environ.get("KB_BACKUP_KEY_FILE", "/etc/kb/backup.key")
         if not os.path.isfile(key):
             raise ValueError("备份密钥不存在：%s" % key)
-        if os.stat(key).st_mode & 0o077:
-            raise ValueError("备份密钥权限过宽；建议 chmod 600 %s" % key)
         decrypted = os.path.join(workdir, "decrypted-backup.tar.gz")
-        with open(decrypted, "wb") as output:
-            subprocess.run([
-                "openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000",
-                "-pass", "file:" + key, "-in", path,
-            ], check=True, stdout=output, stderr=subprocess.PIPE)
+        authenticated = decrypt_archive(path, decrypted, key)
+        if not authenticated:
+            print("WARNING: restoring a legacy backup without an authentication tag",
+                  file=sys.stderr)
         return decrypted
     return path
 
@@ -77,7 +75,7 @@ def extract_checked(archive, members, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", help="kb-backup.py 创建的 .tar.gz 文件")
+    parser.add_argument("archive", help="kb-backup.py 创建的 .tar.gz.enc 文件")
     parser.add_argument("--vault", default=store.vault_root())
     parser.add_argument("--index", default=index_path())
     parser.add_argument("--service", default="kb.service", help="要求此 systemd 服务已停止")
