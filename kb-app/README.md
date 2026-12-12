@@ -36,7 +36,7 @@ Qi-Rui 是面向单人使用的运维知识库。知识正文以 Markdown 文件
 
    ```bash
    sudo systemctl status kb.service
-   sudo /usr/bin/python3 /opt/kb/app/deploy/healthcheck.py --version 1.0.0
+   sudo /usr/bin/python3 /opt/kb/app/deploy/healthcheck.py --version 2.0.0
    sudo journalctl -u kb.service -n 80 --no-pager
    ```
 

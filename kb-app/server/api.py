@@ -14,6 +14,8 @@ import time
 from server import export as _export
 from server import folder_registry as _folder_registry
 from server import store as _store
+from server import store_activity as _activity
+from server import store_tag_state as _tag_state
 from server import store_trash as _trash
 
 STATUS_ENUM = {
@@ -59,6 +61,21 @@ def err(status, message, detail="", field=None, hint=None):
 
 def today():
     return datetime.date.today().isoformat()
+
+
+def _record_activity(root, action, entry_id="", meta=None, detail=""):
+    """活动日志是辅助信息，写失败不能影响知识正文和主业务结果。"""
+    try:
+        _activity.record(root, action, entry_id, meta, detail)
+    except Exception as exc:  # noqa: BLE001
+        _index_log("activity-hook: %s: %s" % (type(exc).__name__, exc))
+
+
+def activity_report(root, params=None):
+    params = params or {}
+    limit = _int_arg(params.get("limit"), 100, 1, 200)
+    offset = _int_arg(params.get("offset"), 0, 0, 10 ** 9)
+    return 200, _activity.list_activity(root, limit, offset)
 
 
 # ------------------------------------------------------------------ health
@@ -429,8 +446,29 @@ def tags(root):
         for name in set(row["tags"]):
             if name:
                 counts[name] = counts.get(name, 0) + 1
-    return 200, {"items": [{"name": name, "count": count} for name, count in
+    inactive = _tag_state.inactive_tags(root)
+    return 200, {"items": [{"name": name, "count": count, "active": name not in inactive} for name, count in
                            sorted(counts.items(), key=lambda item: (-item[1], item[0]))]}
+
+
+@_store.serialize_entry_write
+def set_tag_active(root, payload):
+    if not isinstance(payload, dict):
+        return err(400, "请求体必须是对象", "")
+    name = payload.get("name")
+    active = payload.get("active")
+    if not isinstance(name, str) or not name.strip() or type(active) is not bool:
+        return err(400, "请提供标签名和布尔类型 active", "", "name")
+    name = name.strip()
+    current = tags(root)[1]["items"]
+    if not any(item["name"] == name for item in current):
+        return err(404, "标签不存在", name, "name")
+    try:
+        inactive = _tag_state.set_active(root, name, active)
+    except OSError as exc:
+        return err(500, "标签状态保存失败", str(exc))
+    _record_activity(root, "tag_toggled", "", {}, ("停用" if inactive else "启用") + "标签：" + name)
+    return 200, {"ok": True, "name": name, "active": not inactive}
 
 
 @_store.serialize_entry_write
@@ -465,6 +503,8 @@ def rename_tag(root, payload):
             continue
         _index_after_save(root, entry_id)
         updated += 1
+    if updated:
+        _record_activity(root, "tag_renamed", "", {}, "%s → %s（%d 篇）" % (source, target, updated))
     return 200, {"updated": updated, "failed": failed}
 
 
@@ -699,6 +739,7 @@ def tag_candidates(root):
     """GET /api/components/tag-candidates：全库标签候选，供「从标签生成组件」勾选。"""
     counts = {}
     linked = set()
+    inactive = _tag_state.inactive_tags(root)
     scanned = 0
     degraded = False
     for index, path in enumerate(_store.iter_md_files(root)):
@@ -713,6 +754,8 @@ def tag_candidates(root):
         for name in _meta_list(meta, "systems"):
             linked.add(name)
         for tag in _meta_list(meta, "tags"):
+            if tag in inactive:
+                continue
             counts[tag] = counts.get(tag, 0) + 1
     items = [{"tag": tag, "count": count, "linked": tag in linked}
              for tag, count in counts.items()]
@@ -767,6 +810,9 @@ def from_tags(root, payload):
     unknown = [tag for tag in tags if tag not in known]
     if unknown:
         return err(400, "未知标签", "全库没有这些标签: " + ", ".join(unknown), "tags")
+    inactive = sorted(set(tags).intersection(_tag_state.inactive_tags(root)))
+    if inactive:
+        return err(400, "包含已停用标签", "请先启用：" + ", ".join(inactive), "tags")
 
     updated = 0
     skipped = 0
@@ -788,6 +834,8 @@ def from_tags(root, payload):
         meta["id"] = entry_id
         _store.write_entry(root, entry_id, meta, body, path=path)
         _index_after_save(root, entry_id)
+    if updated and not dry_run:
+        _record_activity(root, "component_generated", "", {}, "%d 篇笔记 · %s" % (updated, ", ".join(sorted(tags))))
     return 200, {"updated": updated, "skipped": skipped,
                  "components": sorted(tags), "dry_run": dry_run}
 
@@ -902,6 +950,7 @@ def create_entry(root, payload):
     created_path = _store.write_entry(root, entry_id, ordered, body)
     _index_after_save(root, entry_id)
     created_meta, created_body = _store.read_entry(created_path)
+    _record_activity(root, "created", entry_id, created_meta)
     return 201, {"id": entry_id, "folder": folder,
                  "revision": _store.entry_revision(created_meta, created_body)}
 
@@ -1001,6 +1050,8 @@ def update_entry(root, entry_id, payload, internal=False):
         _store.write_entry(root, entry_id, meta, body, path=path)
     _index_after_save(root, entry_id)
     saved_meta, saved_body = _store.read_entry(path)
+    if not internal:
+        _record_activity(root, "updated", entry_id, saved_meta)
     return 200, {"ok": True, "id": entry_id, "folder": _store.read_folder(saved_meta),
                  "revision": _store.entry_revision(saved_meta, saved_body)}
 
@@ -1087,7 +1138,12 @@ def review_runbook(root, entry_id, payload):
         expires = due.isoformat()
     review["next_review"] = expires
     evidence_lines = [line.strip() for line in review["evidence"].splitlines() if line.strip()]
-    return _write_runbook_review(root, entry, review, evidence_lines)
+    result = _write_runbook_review(root, entry, review, evidence_lines)
+    if result[0] == 200:
+        fresh = result[1]
+        _record_activity(root, "runbook_reviewed", entry_id, fresh.get("meta"),
+                         REVIEW_OUTCOMES[outcome])
+    return result
 
 
 @_store.serialize_entry_write
@@ -1173,6 +1229,7 @@ def verify_entry(root, entry_id, payload):
     if status != 200:
         return status, saved
     path = _store.find_path(root, entry_id)
+    _record_activity(root, "runbook_reviewed", entry_id, saved.get("meta"), "verified")
     return 200, {"entry": _store.summarize(saved["meta"], saved["body"], path, saved["mtime"]),
                  "runbook": saved}
 
@@ -1331,6 +1388,101 @@ def entry_links(root, entry_id):
     return 200, payload
 
 
+def entry_graph(root, entry_id):
+    """当前条目的一跳关系图：显式链接、反链、同组件与同标签邻居。"""
+    path = _store.find_path(root, entry_id)
+    if not path:
+        return err(404, "条目不存在", entry_id)
+    try:
+        meta, body = _store.read_entry(path)
+    except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
+        return err(422, "条目解析失败", str(exc))
+
+    center = {"id": entry_id, "title": str(meta.get("title") or entry_id),
+              "type": str(meta.get("type") or ""), "center": True}
+    nodes = {entry_id: center}
+    edges = []
+    seen_edges = set()
+    degraded = False
+    truncated = False
+
+    def add_node(target_id, title="", relation=""):
+        nonlocal truncated
+        target_id = str(target_id or "").strip()
+        if not target_id or target_id == entry_id:
+            return False
+        if target_id not in nodes:
+            target_path = _store.find_path(root, target_id)
+            target_meta = {}
+            if target_path:
+                try:
+                    target_meta = _store.read_meta(target_path)
+                except (_store.StoreError, UnicodeDecodeError, OSError):
+                    pass
+            if len(nodes) >= 31:
+                truncated = True
+                return False
+            nodes[target_id] = {"id": target_id,
+                                "title": str(target_meta.get("title") or title or target_id),
+                                "type": str(target_meta.get("type") or "")}
+        edge_key = (entry_id, target_id, relation)
+        if edge_key not in seen_edges:
+            edges.append({"from": entry_id, "to": target_id, "kind": relation})
+            seen_edges.add(edge_key)
+        return True
+
+    for item in _store.outgoing_links(root, entry_id, body):
+        if item.get("exists"):
+            add_node(item.get("id"), item.get("title"), "outgoing")
+    backlinks, degraded = _store.backlinks(root, entry_id)
+    for item in backlinks:
+        add_node(item.get("id"), item.get("title"), "backlink")
+
+    systems = [str(value).strip() for value in _store.as_list(meta.get("systems")) if str(value).strip()]
+    tags = [str(value).strip() for value in _store.as_list(meta.get("tags")) if str(value).strip()]
+    system_ids = set()
+    tag_ids = set()
+    scanned = 0
+    scan_limit = 2000
+    if systems or tags:
+        for candidate_path in _store.iter_md_files(root):
+            if scanned >= scan_limit:
+                truncated = True
+                break
+            scanned += 1
+            candidate_id = os.path.basename(candidate_path)[:-3]
+            if candidate_id == entry_id:
+                continue
+            try:
+                candidate = _store.read_meta(candidate_path)
+            except (_store.StoreError, UnicodeDecodeError, OSError):
+                degraded = True
+                continue
+            if systems and set(_store.as_list(candidate.get("systems"))).intersection(systems):
+                system_ids.add((candidate_id, str(candidate.get("title") or candidate_id)))
+            if tags and set(_store.as_list(candidate.get("tags"))).intersection(tags):
+                tag_ids.add((candidate_id, str(candidate.get("title") or candidate_id)))
+
+    for relation, candidates, per_group_limit in (
+            ("system", sorted(system_ids), 10), ("tag", sorted(tag_ids), 8)):
+        added = 0
+        for candidate_id, title in candidates:
+            if candidate_id in nodes:
+                edge_key = (entry_id, candidate_id, relation)
+                if edge_key not in seen_edges:
+                    edges.append({"from": entry_id, "to": candidate_id, "kind": relation})
+                    seen_edges.add(edge_key)
+                continue
+            if added >= per_group_limit:
+                truncated = True
+                break
+            if add_node(candidate_id, title, relation):
+                added += 1
+
+    return 200, {"center": entry_id, "nodes": list(nodes.values()), "edges": edges,
+                 "truncated": truncated, "degraded": degraded}
+
+
 def templates(root):
     return 200, {"items": _store.list_templates(root)}
 
@@ -1368,6 +1520,7 @@ def instantiate_template(root, name, payload):
     except OSError as exc:
         return err(500, "创建失败", "%s: %s" % (type(exc).__name__, exc))
     _index_after_save(root, entry_id)
+    _record_activity(root, "created", entry_id, meta)
     rel = os.path.relpath(_store.find_path(root, entry_id) or "", root).replace(os.sep, "/")
     return 201, {"id": entry_id, "path": rel}
 
@@ -1416,6 +1569,8 @@ def entry_revert(root, entry_id, payload):
     except OSError as exc:
         return err(500, "恢复失败", "%s: %s" % (type(exc).__name__, exc))
     _index_after_save(root, entry_id)
+    restored_meta = _store.read_meta(path)
+    _record_activity(root, "reverted", entry_id, restored_meta, "历史版本 " + ts)
     return 200, {"ok": True, "id": entry_id, "restored_from": ts}
 
 
@@ -1440,6 +1595,14 @@ def trash_restore(root, payload):
     except (ValueError, _store.StoreError, UnicodeDecodeError, OSError) as exc:
         return err(400, "恢复失败", str(exc))
     _index_after_save(root, entry_id)
+    restored_meta = {}
+    restored_path = _store.find_path(root, entry_id)
+    if restored_path:
+        try:
+            restored_meta = _store.read_meta(restored_path)
+        except (_store.StoreError, UnicodeDecodeError, OSError):
+            pass
+    _record_activity(root, "restored", entry_id, restored_meta)
     return 200, {"ok": True, "id": entry_id, "path": restored}
 
 
@@ -1458,6 +1621,8 @@ def trash_purge(root, payload):
         return err(400, "缺少必填字段 path 或 all", "", "path")
     if purge_all:
         removed, failed = _trash.purge_trash_all(root)
+        if removed:
+            _record_activity(root, "purged", "", {}, "%d 条回收站条目" % removed)
         return 200, {"ok": not failed, "removed": removed, "failed": failed}
     if _trash.resolve_trash_path(root, relative) is None:
         return err(400, "path 不在 _trash/ 下", "只允许 _trash/ 下的 .md 文件", "path")
@@ -1467,6 +1632,7 @@ def trash_purge(root, payload):
         return err(404, "文件不存在", relative)
     except (ValueError, OSError) as exc:
         return err(400, "彻底删除失败", str(exc))
+    _record_activity(root, "purged", os.path.basename(removed_path).removesuffix(".md"), {})
     return 200, {"ok": True, "removed": 1, "failed": [], "path": removed_path}
 
 
@@ -1477,6 +1643,10 @@ def delete_entry(root, entry_id):
     if not path:
         return err(404, "条目不存在", entry_id)
     try:
+        deleted_meta = _store.read_meta(path)
+    except (_store.StoreError, UnicodeDecodeError, OSError):
+        deleted_meta = {}
+    try:
         trashed = _store.trash_entry(root, path)
     except FileNotFoundError:
         # 并发删除：源文件已被别的请求移走，本次按不存在处理（不得 500）
@@ -1484,6 +1654,7 @@ def delete_entry(root, entry_id):
     except OSError as exc:
         return err(500, "删除失败", "%s: %s" % (type(exc).__name__, exc))
     _index_after_delete(entry_id)
+    _record_activity(root, "deleted", entry_id, deleted_meta)
     return 200, {"ok": True, "trashed": trashed}
 
 
