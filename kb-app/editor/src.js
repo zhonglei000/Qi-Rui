@@ -17,6 +17,33 @@ class ListMarkerWidget extends WidgetType {
   }
 }
 
+function markdownImageUrl(raw) {
+  const src = String(raw || "").trim();
+  const attachment = src.indexOf("99-attachments/");
+  if (attachment >= 0) return "/a/" + src.slice(attachment);
+  if (/^https?:\/\//i.test(src)) return src;
+  if (/^\/(?!\/)/.test(src) || /^\.\.?\//.test(src)) return src;
+  return "";
+}
+
+class MarkdownImageWidget extends WidgetType {
+  constructor(src, alt) { super(); this.src = src; this.alt = alt || "图片"; }
+  eq(other) { return other.src === this.src && other.alt === this.alt; }
+  toDOM() {
+    const img = document.createElement("img");
+    img.className = "cm-md-image";
+    img.src = this.src;
+    img.alt = this.alt;
+    img.title = this.alt;
+    img.loading = "eager";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.draggable = false;
+    return img;
+  }
+  ignoreEvent() { return false; }
+}
+
 function addMark(ranges, from, to, className) {
   if (to > from) ranges.push(Decoration.mark({ class: className }).range(from, to));
 }
@@ -25,16 +52,27 @@ function hideSyntax(ranges, from, to) {
   if (to > from) ranges.push(Decoration.replace({}).range(from, to));
 }
 
-function addInlineDecorations(line, lineFrom, active, ranges) {
+function addInlineDecorations(line, lineFrom, active, ranges, renderImages) {
   const text = line;
   const protectedRanges = [];
   const literalRanges = [];
   const markTokens = [];
 
-  const linkPattern = /!?\[([^\]\n]+)\]\(([^)\n]+)\)/g;
   let match;
+  const imagePattern = /!\[([^\]\n]*)\]\(([^)\n]+)\)/g;
+  while ((match = imagePattern.exec(text))) {
+    const start = match.index, end = start + match[0].length;
+    protectedRanges.push([start, end]);
+    literalRanges.push([start, end]);
+    const src = markdownImageUrl(match[2]);
+    if (renderImages && !active && src) {
+      ranges.push(Decoration.replace({ widget: new MarkdownImageWidget(src, match[1]) })
+        .range(lineFrom + start, lineFrom + end));
+    }
+  }
+
+  const linkPattern = /\[([^\]\n]+)\]\(([^)\n]+)\)/g;
   while ((match = linkPattern.exec(text))) {
-    if (match[0][0] === "!") continue; // 图片语法保持可见，避免隐藏后只剩图片描述。
     const start = match.index;
     const labelStart = start + 1;
     const labelEnd = labelStart + match[1].length;
@@ -99,8 +137,10 @@ function addInlineDecorations(line, lineFrom, active, ranges) {
   }
 }
 
-function buildLiveDecorations(view, enabled) {
-  if (!enabled) return Decoration.none;
+function buildLiveDecorations(view, mode) {
+  const rich = mode === "live";
+  const renderImages = rich || mode === "split";
+  if (!renderImages) return Decoration.none;
   const doc = view.state.doc;
   const selection = view.state.selection.main;
   const activeFrom = doc.lineAt(selection.from).number;
@@ -120,58 +160,60 @@ function buildLiveDecorations(view, enabled) {
       fence = { char: fenceMatch[1][0], size: fenceMatch[1].length };
       fenceStart = number;
       block = { start: number, end: doc.lines };
-      ranges.push(Decoration.line({ class: "cm-md-code-fence" }).range(line.from));
+      if (rich) ranges.push(Decoration.line({ class: "cm-md-code-fence" }).range(line.from));
       continue;
     }
     if (fence) {
       const close = new RegExp("^ {0,3}" + (fence.char === "`" ? "`" : "~") + "{" + fence.size + ",}\\s*$").test(text);
       if (close) {
-        ranges.push(Decoration.line({ class: "cm-md-code-fence" }).range(line.from));
+        if (rich) ranges.push(Decoration.line({ class: "cm-md-code-fence" }).range(line.from));
         block.end = number;
         codeBlocks.push(block);
         fence = null;
         block = null;
       } else {
-        ranges.push(Decoration.line({ class: "cm-md-code-line" }).range(line.from));
+        if (rich) ranges.push(Decoration.line({ class: "cm-md-code-line" }).range(line.from));
       }
       continue;
     }
 
     let contentFrom = line.from;
-    const heading = /^( {0,3})(#{1,6})(?:\s+|$)/.exec(text);
-    if (heading) {
-      const level = heading[2].length;
-      ranges.push(Decoration.line({ class: "cm-md-heading cm-md-h" + level }).range(line.from));
-      contentFrom += heading[0].length;
-      if (!activeLine(number)) hideSyntax(ranges, line.from, contentFrom);
-    } else if (/^( {0,3})(---+|\*\*\*+|___+)\s*$/.test(text)) {
-      ranges.push(Decoration.line({ class: "cm-md-hr-line" }).range(line.from));
-      if (!activeLine(number)) hideSyntax(ranges, line.from, line.to);
-      continue;
-    } else {
-      const quote = /^( {0,3}>\s?)+/.exec(text);
-      if (quote) {
-        ranges.push(Decoration.line({ class: "cm-md-quote" }).range(line.from));
-        contentFrom += quote[0].length;
+    if (rich) {
+      const heading = /^( {0,3})(#{1,6})(?:\s+|$)/.exec(text);
+      if (heading) {
+        const level = heading[2].length;
+        ranges.push(Decoration.line({ class: "cm-md-heading cm-md-h" + level }).range(line.from));
+        contentFrom += heading[0].length;
         if (!activeLine(number)) hideSyntax(ranges, line.from, contentFrom);
+      } else if (/^( {0,3})(---+|\*\*\*+|___+)\s*$/.test(text)) {
+        ranges.push(Decoration.line({ class: "cm-md-hr-line" }).range(line.from));
+        if (!activeLine(number)) hideSyntax(ranges, line.from, line.to);
+        continue;
       } else {
-        const list = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(text);
-        if (list) {
-          ranges.push(Decoration.line({ class: "cm-md-list" }).range(line.from));
-          contentFrom += list[0].length;
-          if (!activeLine(number)) {
-            const marker = /(?:[-+*]|\d+[.)])/.exec(list[0]);
-            const markerFrom = line.from + list[1].length;
-            const label = marker && /^\d/.test(marker[0]) ? marker[0] : "•";
-            if (marker) ranges.push(Decoration.replace({ widget: new ListMarkerWidget(label) })
-              .range(markerFrom, markerFrom + marker[0].length));
-            const spacesFrom = markerFrom + (marker ? marker[0].length : 0);
-            if (contentFrom > spacesFrom) hideSyntax(ranges, spacesFrom, contentFrom);
+        const quote = /^( {0,3}>\s?)+/.exec(text);
+        if (quote) {
+          ranges.push(Decoration.line({ class: "cm-md-quote" }).range(line.from));
+          contentFrom += quote[0].length;
+          if (!activeLine(number)) hideSyntax(ranges, line.from, contentFrom);
+        } else {
+          const list = /^(\s*)(?:[-+*]|\d+[.)])\s+/.exec(text);
+          if (list) {
+            ranges.push(Decoration.line({ class: "cm-md-list" }).range(line.from));
+            contentFrom += list[0].length;
+            if (!activeLine(number)) {
+              const marker = /(?:[-+*]|\d+[.)])/.exec(list[0]);
+              const markerFrom = line.from + list[1].length;
+              const label = marker && /^\d/.test(marker[0]) ? marker[0] : "•";
+              if (marker) ranges.push(Decoration.replace({ widget: new ListMarkerWidget(label) })
+                .range(markerFrom, markerFrom + marker[0].length));
+              const spacesFrom = markerFrom + (marker ? marker[0].length : 0);
+              if (contentFrom > spacesFrom) hideSyntax(ranges, spacesFrom, contentFrom);
+            }
           }
         }
       }
     }
-    addInlineDecorations(text.slice(contentFrom - line.from), contentFrom, activeLine(number), ranges);
+    addInlineDecorations(text.slice(contentFrom - line.from), contentFrom, activeLine(number), ranges, renderImages);
   }
 
   if (fence && block) {
@@ -179,7 +221,7 @@ function buildLiveDecorations(view, enabled) {
     codeBlocks.push(block);
   }
   // 未闭合代码块没有结束 fence；其开始标记仍可在活动行编辑，其余位置隐藏。
-  for (const item of codeBlocks) {
+  for (const item of rich ? codeBlocks : []) {
     const active = activeFrom <= item.end && activeTo >= item.start;
     if (active) continue;
     const opening = doc.line(item.start);
@@ -194,19 +236,19 @@ function buildLiveDecorations(view, enabled) {
 
 const livePreviewExtension = ViewPlugin.fromClass(class {
   constructor(view) {
-    this.live = true;
-    this.decorations = buildLiveDecorations(view, this.live);
+    this.mode = "live";
+    this.decorations = buildLiveDecorations(view, this.mode);
   }
   update(update) {
     let changedMode = false;
     for (const effect of update.effects) {
       if (effect.is(setEditorMode)) {
-        this.live = effect.value === "live";
+        this.mode = effect.value;
         changedMode = true;
       }
     }
     if (changedMode || update.docChanged || update.selectionSet || update.viewportChanged) {
-      this.decorations = buildLiveDecorations(update.view, this.live);
+      this.decorations = buildLiveDecorations(update.view, this.mode);
     }
   }
 }, { decorations: (plugin) => plugin.decorations });

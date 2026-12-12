@@ -8143,7 +8143,9 @@ function bindEvents() {
       try {
         const path = await uploadImage(file);
         if (state.current !== entry || state.mode !== "edit") { return; }
-        mdReplaceSelection("![](" + path + ")", 0);
+        const imageMarkdown = "![](" + path + ")";
+        // 追加换行并把光标放到下一行，图片在编辑区中立即折叠为内嵌预览。
+        mdReplaceSelection(imageMarkdown + NL, imageMarkdown.length + NL.length);
         flash("图片已插入");
       } catch (err) {
         flash("图片上传失败：" + (err.message || err), true);
