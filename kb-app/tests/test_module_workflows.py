@@ -53,7 +53,8 @@ class ModuleWorkflows(unittest.TestCase):
     def test_tag_merge_deduplicates_and_remains_recoverable(self):
         first = self.note("First", tags=["k8s", "Kubernetes", "runbook"])
         self.note("Second", tags=["k8s"])
-        self.assertEqual(api.tags(self.root)[1]["items"][0], {"name": "k8s", "count": 2})
+        top = api.tags(self.root)[1]["items"][0]
+        self.assertEqual({key: top[key] for key in ("name", "count")}, {"name": "k8s", "count": 2})
         status, result = api.rename_tag(self.root, {"from": "k8s", "to": "Kubernetes"})
         self.assertEqual((status, result), (200, {"updated": 2, "failed": []}))
         self.assertEqual(api.get_entry(self.root, first)[1]["meta"]["tags"], ["Kubernetes", "runbook"])

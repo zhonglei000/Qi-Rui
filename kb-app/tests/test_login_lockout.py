@@ -38,7 +38,7 @@ class LoginCase(unittest.TestCase):
         security._now = lambda: self.clock[0]
         security.LIMITER.reset_all()
         with open(security.SESSION_SECRET_FILE, "wb") as handle:
-            handle.write(b"test-session-secret")
+            handle.write(b"test-session-secret-0123456789abcdef")
         with open(security.PASSWORD_FILE, "w", encoding="utf-8") as handle:
             handle.write(PASSWORD + "\n")
 

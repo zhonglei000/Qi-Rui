@@ -43,7 +43,7 @@ class AuthMethodsCase(unittest.TestCase):
         security.AI_DISABLED_FILE = os.path.join(self.tmp, "ai.disabled")
         security.LIMITER.reset_all()
         with open(security.SESSION_SECRET_FILE, "wb") as handle:
-            handle.write(b"test-session-secret")
+            handle.write(b"test-session-secret-0123456789abcdef")
         with open(security.PASSWORD_FILE, "w", encoding="utf-8") as handle:
             handle.write(PASSWORD + "\n")
         self._env = dict(os.environ)
