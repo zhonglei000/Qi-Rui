@@ -86,7 +86,7 @@ bash kb-app/deploy/install.sh <SSH主机别名或地址>
 
 SSH 用户需要可免交互 sudo 或使用 root SSH。HTTPS 入口仍按 `kb-app/deploy/kb-nginx.conf` 配置证书路径并运行 `nginx -t` 后 reload。备份、恢复和升级说明见 [`kb-app/README.md`](kb-app/README.md)，人工场景验收见 [`kb-app/docs/1.0-acceptance.md`](kb-app/docs/1.0-acceptance.md)。
 
-启动密钥放 `/etc/kb/`（`app.password`、`session.secret`、可选 `ai.token`、`ingest.token`、`backup.key`），运行态状态放 `/var/lib/kb/`。每日加密备份使用 `kb-backup.timer`；保留的加密备份与备份密钥应分开安全保存。
+启动密钥放 `/etc/kb/`（`app.password`、`session.secret`、可选 `ai.token`、`ingest.token`、`backup.key`），运行态状态放 `/var/lib/kb/`。每日加密备份使用 `kb-backup.timer`；备份时会停止活动中的知识库服务，完成 Vault 与 SQLite 快照后自动启动，以保持同一时间点的一致性。停机时长取决于 Vault 体量和磁盘速度。保留的加密备份与备份密钥应分开安全保存。
 
 ## 约定
 

@@ -56,6 +56,8 @@ sudo -u root /usr/bin/python3 /opt/kb/app/bin/kb-ai-smoke.py
 
 升级使用同一条 `deploy/install.sh` 命令。每个版本放在 `/opt/kb/releases/<版本>-<时间>/`，服务入口 `/opt/kb/app` 指向当前版本。升级前做一次备份；健康检查失败时部署脚本会恢复旧链接和旧 systemd unit。
 
+运行版本由当前发布目录中的 `VERSION` 文件读取；发布时无需再手动修改 systemd unit 中的版本号。
+
 手动回退：
 
 ```bash
@@ -78,7 +80,7 @@ sudo /usr/bin/python3 /opt/kb/app/bin/kb-backup.py
 sudo ls -lh /var/backups/kb/qi-rui-*.tar.gz.enc
 ```
 
-备份内容包括 Markdown Vault、附件、历史版本、回收站，以及通过 SQLite 在线备份接口取得的一致性索引快照。归档使用 `/etc/kb/backup.key` 加密，文件权限为 `0600`；异地保存时也要单独安全保存备份密钥。索引缺失时恢复后可从界面触发全量重建。
+备份内容包括 Markdown Vault、附件、历史版本、回收站和 SQLite 索引。为保证两者处于同一时间点，备份脚本会检查 `kb.service` 状态；若服务正在运行，会先停止，服务收到停止信号后会等待正在处理的请求结束，完成快照后再自动启动。停机时长取决于 Vault 体量和磁盘速度。离线环境可在确认服务已停止后传入 `--no-service-control`。归档采用 AES-256-CBC 加密并用独立 HMAC-SHA256 密钥派生值校验完整性，文件权限为 `0600`；异地保存时也要单独安全保存备份密钥。旧版仅有 OpenSSL 加密、没有 HMAC 的 `.enc` 备份仍可恢复，恢复时会明确提示其完整性未认证。索引缺失时恢复后可从界面触发全量重建。
 
 恢复演练/恢复操作（需要停机）：
 
@@ -90,7 +92,7 @@ sudo systemctl start kb.service
 sudo /usr/bin/python3 /opt/kb/app/deploy/healthcheck.py
 ```
 
-恢复脚本会验证加密归档可读、归档路径不越界、SQLite `quick_check` 通过，并把恢复前的 Vault、索引和 WAL/SHM 文件以 `.pre-restore-时间` 留在原目录。若演练恢复，请先制作当前备份；演练结束可按同一流程恢复该备份。
+恢复脚本会先校验新格式备份的 HMAC，再解密；随后验证归档路径不越界、SQLite `quick_check` 通过，并把恢复前的 Vault、索引和 WAL/SHM 文件以 `.pre-restore-时间` 留在原目录。若演练恢复，请先制作当前备份；演练结束可按同一流程恢复该备份。
 
 每日定时备份：
 
@@ -101,6 +103,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now kb-backup.timer
 sudo systemctl list-timers kb-backup.timer
 ```
+
+GitHub 的 tag 发布工作流会先用 Python 3.9 运行现有单元测试，通过后才生成发布归档。
 
 ## 运维检查
 

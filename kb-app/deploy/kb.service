@@ -7,12 +7,12 @@ Type=simple
 WorkingDirectory=/opt/kb/app
 Environment=KB_VAULT=/srv/kb-vault
 Environment=KB_INGEST_TOKEN_FILE=/etc/kb/ingest.token
-Environment=KB_VERSION=1.0.0
 Environment=PYTHONUNBUFFERED=1
 ExecStartPre=/usr/bin/python3 /opt/kb/app/server/main.py --check-config
 ExecStart=/usr/bin/python3 /opt/kb/app/server/main.py --host 127.0.0.1 --port 8481
 Restart=always
 RestartSec=3
+TimeoutStopSec=120
 MemoryMax=648M
 NoNewPrivileges=yes
 PrivateTmp=yes

@@ -4,7 +4,7 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
-Environment=KB_VERSION=1.0.0
+TimeoutStartSec=0
 Environment=KB_VAULT=/srv/kb-vault
 Environment=KB_INDEX_PATH=/var/lib/kb/index.db
 Environment=KB_BACKUP_KEY_FILE=/etc/kb/backup.key
