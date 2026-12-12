@@ -31,7 +31,13 @@
   function inline(text) {
     var s = escapeHtml(text).replace(/\u0001/g, "#")
       .replace(/\\([\x60*_{}()#+.!>|-])/g, "$1");
-    s = s.replace(/\x60([^\x60]+)\x60/g, function (m, code) { return "<code>" + code + "</code>"; });
+    var held = [];
+    function hold(value) {
+      held.push(value);
+      return "\u0001" + (held.length - 1) + "\u0001";
+    }
+    // Protect generated code spans from later emphasis/highlight substitutions.
+    s = s.replace(/\x60([^\x60]+)\x60/g, function (m, code) { return hold("<code>" + code + "</code>"); });
     s = s.replace(/\*\*([^*]+)\*\*/g, function (m, bold) { return "<strong>" + bold + "</strong>"; });
     s = s.replace(/(^|[^*\w])\*([^*]+)\*/g, function (m, pre, em) { return pre + "<em>" + em + "</em>"; });
     /* 图片必须先于链接处理；alt / src / title 在上面的 escapeHtml 里已整体转义过，
@@ -54,6 +60,18 @@
       if (!href) { return label; }
       return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + (label || href) + "</a>";
     });
+    // Keep generated links/tags/attributes opaque; apply ==highlight== only to other text nodes.
+    s = s.replace(/<a\b[^>]*>[\s\S]*?<\/a>/g, hold);
+    s = s.replace(/<[^>]+>/g, hold);
+    s = s.replace(/(^|[^=])==([^=\n\u0001]+)==(?![=])/g, function (m, before, value) {
+      return before + '<mark class="md-highlight">' + value + "</mark>";
+    });
+    function restore(value) {
+      return value.replace(/\u0001(\d+)\u0001/g, function (m, index) {
+        return restore(held[Number(index)] || "");
+      });
+    }
+    s = restore(s);
     return s;
   }
 

@@ -28,6 +28,7 @@ function hideSyntax(ranges, from, to) {
 function addInlineDecorations(line, lineFrom, active, ranges) {
   const text = line;
   const protectedRanges = [];
+  const literalRanges = [];
   const markTokens = [];
 
   const linkPattern = /!?\[([^\]\n]+)\]\(([^)\n]+)\)/g;
@@ -39,6 +40,7 @@ function addInlineDecorations(line, lineFrom, active, ranges) {
     const labelEnd = labelStart + match[1].length;
     const end = start + match[0].length;
     protectedRanges.push([start, end]);
+    literalRanges.push([start, end]);
     markTokens.push({ from: labelStart, to: labelEnd, className: "cm-md-link" });
     if (!active) {
       hideSyntax(ranges, lineFrom + start, lineFrom + labelStart);
@@ -51,6 +53,7 @@ function addInlineDecorations(line, lineFrom, active, ranges) {
     const start = match.index, end = start + match[0].length;
     if (protectedRanges.some(([a, b]) => start < b && end > a)) continue;
     protectedRanges.push([start, end]);
+    literalRanges.push([start, end]);
     markTokens.push({ from: start + 1, to: end - 1, className: "cm-md-inline-code" });
     if (!active) {
       hideSyntax(ranges, lineFrom + start, lineFrom + start + 1);
@@ -75,6 +78,19 @@ function addInlineDecorations(line, lineFrom, active, ranges) {
         hideSyntax(ranges, lineFrom + start, lineFrom + start + pattern.edge);
         hideSyntax(ranges, lineFrom + end - pattern.edge, lineFrom + end);
       }
+    }
+  }
+
+  // 高亮使用独立标记层，允许与粗体/斜体叠加，但不解释链接地址和行内代码。
+  const highlightPattern = /(^|[^=])==([^=\n]+)==(?![=])/g;
+  while ((match = highlightPattern.exec(text))) {
+    const start = match.index + match[1].length;
+    const end = start + match[0].length - match[1].length;
+    if (literalRanges.some(([a, b]) => start < b && end > a)) continue;
+    markTokens.push({ from: start + 2, to: end - 2, className: "cm-md-highlight" });
+    if (!active) {
+      hideSyntax(ranges, lineFrom + start, lineFrom + start + 2);
+      hideSyntax(ranges, lineFrom + end - 2, lineFrom + end);
     }
   }
 
