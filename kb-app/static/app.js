@@ -7266,7 +7266,7 @@ function edSelectedLines() {
   return { start: lineStart, end: lineEnd, selStart: start, selEnd: end, text: area.value.slice(lineStart, lineEnd) };
 }
 
-function edToggleInline(mark) {
+function edToggleInline(mark, placeholder) {
   const area = edArea();
   const s = area.selectionStart || 0;
   const e = area.selectionEnd || 0;
@@ -7286,7 +7286,7 @@ function edToggleInline(mark) {
       area.focus();
       return;
     }
-    mdWrap(mark, mark, mark === "**" ? "粗体" : (mark === "*" ? "斜体" : "代码"));
+    mdWrap(mark, mark, placeholder || (mark === "**" ? "粗体" : (mark === "*" ? "斜体" : "代码")));
     return;
   }
   mdWrap(mark, mark, "");
@@ -7639,6 +7639,7 @@ function applyMdAction(action) {
   if (!bodyInputEl) { return; }
   if (action === "bold") { edToggleInline("**"); return; }
   if (action === "italic") { edToggleInline("*"); return; }
+  if (action === "highlight") { edToggleInline("==", "高亮文字"); return; }
   if (action === "icode") { edToggleInline(String.fromCharCode(96)); return; }
   if (action === "h1") { edHeading(1); return; }
   if (action === "h2") { edHeading(2); return; }
@@ -8142,7 +8143,9 @@ function bindEvents() {
       try {
         const path = await uploadImage(file);
         if (state.current !== entry || state.mode !== "edit") { return; }
-        mdReplaceSelection("![](" + path + ")", 0);
+        const imageMarkdown = "![](" + path + ")";
+        // 追加换行并把光标放到下一行，图片在编辑区中立即折叠为内嵌预览。
+        mdReplaceSelection(imageMarkdown + NL, imageMarkdown.length + NL.length);
         flash("图片已插入");
       } catch (err) {
         flash("图片上传失败：" + (err.message || err), true);
@@ -8161,6 +8164,7 @@ function bindEvents() {
       }
       if (!(ev.metaKey || ev.ctrlKey)) { return; }
       const key = (ev.key || "").toLowerCase();
+      if (ev.shiftKey && key === "h") { ev.preventDefault(); ev.stopPropagation(); applyMdAction("highlight"); return; }
       if (ev.shiftKey && key === "c") { ev.preventDefault(); ev.stopPropagation(); applyMdAction("codeblock"); return; }
       if (key === "b") { ev.preventDefault(); ev.stopPropagation(); applyMdAction("bold"); }
       else if (key === "i") { ev.preventDefault(); ev.stopPropagation(); applyMdAction("italic"); }
