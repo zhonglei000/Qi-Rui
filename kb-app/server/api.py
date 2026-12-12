@@ -13,6 +13,7 @@ import time
 
 from server import export as _export
 from server import folder_registry as _folder_registry
+from server import store_links as _links
 from server import store as _store
 from server import store_activity as _activity
 from server import store_tag_state as _tag_state
@@ -486,12 +487,15 @@ def rename_tag(root, payload):
         return 200, {"updated": 0, "failed": []}
     updated = 0
     failed = []
+    target_exists = False
     for path in _store.iter_md_files(root):
         try:
             meta, body = _store.read_entry(path)
         except (_store.StoreError, UnicodeDecodeError, OSError):
             continue
         labels = _store.as_list(meta.get("tags"))
+        if target in labels:
+            target_exists = True
         if source not in labels:
             continue
         entry_id = os.path.basename(path)[:-3]
@@ -503,9 +507,18 @@ def rename_tag(root, payload):
             continue
         _index_after_save(root, entry_id)
         updated += 1
+    state_error = ""
+    if updated and not failed:
+        try:
+            _tag_state.rename_tag(root, source, target, target_exists)
+        except OSError as exc:
+            state_error = str(exc)
     if updated:
         _record_activity(root, "tag_renamed", "", {}, "%s → %s（%d 篇）" % (source, target, updated))
-    return 200, {"updated": updated, "failed": failed}
+    result = {"updated": updated, "failed": failed}
+    if state_error:
+        result["state_error"] = state_error
+    return 200, result
 
 
 COMPONENT_SCAN_LIMIT = 500  # 标签生成候选的扫描预算
@@ -1372,7 +1385,7 @@ def export_archive(root):
 
 
 def entry_links(root, entry_id):
-    """契约 §4.12：出链 + 反链（全库扫描，上限 500 篇）。"""
+    """契约 §4.12：一次扫描构建出链索引与有预算的反链结果。"""
     path = _store.find_path(root, entry_id)
     if not path:
         return err(404, "条目不存在", entry_id)
@@ -1380,8 +1393,7 @@ def entry_links(root, entry_id):
         _meta, body = _store.read_entry(path)
     except (_store.StoreError, UnicodeDecodeError, OSError) as exc:
         return err(422, "条目解析失败", str(exc))
-    outgoing = _store.outgoing_links(root, entry_id, body)
-    items, degraded = _store.backlinks(root, entry_id)
+    outgoing, items, degraded, _index = _links.entry_link_snapshot(root, entry_id, body)
     payload = {"id": entry_id, "outgoing": outgoing, "backlinks": items}
     if degraded:
         payload["degraded"] = True
@@ -1406,19 +1418,16 @@ def entry_graph(root, entry_id):
     degraded = False
     truncated = False
 
+    outgoing, backlinks, degraded, index = _links.entry_link_snapshot(root, entry_id, body)
+
     def add_node(target_id, title="", relation=""):
         nonlocal truncated
         target_id = str(target_id or "").strip()
         if not target_id or target_id == entry_id:
             return False
         if target_id not in nodes:
-            target_path = _store.find_path(root, target_id)
-            target_meta = {}
-            if target_path:
-                try:
-                    target_meta = _store.read_meta(target_path)
-                except (_store.StoreError, UnicodeDecodeError, OSError):
-                    pass
+            entry = index.get(target_id)
+            target_meta = entry[3] if entry else {}
             if len(nodes) >= 31:
                 truncated = True
                 return False
@@ -1431,10 +1440,9 @@ def entry_graph(root, entry_id):
             seen_edges.add(edge_key)
         return True
 
-    for item in _store.outgoing_links(root, entry_id, body):
+    for item in outgoing:
         if item.get("exists"):
             add_node(item.get("id"), item.get("title"), "outgoing")
-    backlinks, degraded = _store.backlinks(root, entry_id)
     for item in backlinks:
         add_node(item.get("id"), item.get("title"), "backlink")
 
@@ -1442,22 +1450,15 @@ def entry_graph(root, entry_id):
     tags = [str(value).strip() for value in _store.as_list(meta.get("tags")) if str(value).strip()]
     system_ids = set()
     tag_ids = set()
-    scanned = 0
     scan_limit = 2000
     if systems or tags:
-        for candidate_path in _store.iter_md_files(root):
+        for scanned, (candidate_id, candidate_entry) in enumerate(index.items()):
             if scanned >= scan_limit:
                 truncated = True
                 break
-            scanned += 1
-            candidate_id = os.path.basename(candidate_path)[:-3]
             if candidate_id == entry_id:
                 continue
-            try:
-                candidate = _store.read_meta(candidate_path)
-            except (_store.StoreError, UnicodeDecodeError, OSError):
-                degraded = True
-                continue
+            candidate = candidate_entry[3]
             if systems and set(_store.as_list(candidate.get("systems"))).intersection(systems):
                 system_ids.add((candidate_id, str(candidate.get("title") or candidate_id)))
             if tags and set(_store.as_list(candidate.get("tags"))).intersection(tags):

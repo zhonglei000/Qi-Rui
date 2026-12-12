@@ -5220,6 +5220,8 @@ async function openTagManager() {
         const failed = result.failed || [];
         if (failed.length) {
           status.textContent = "已更新 " + result.updated + " 篇，失败的笔记：" + failed.join("、");
+        } else if (result.state_error) {
+          status.textContent = "标签笔记已更新，但停用状态迁移失败：" + result.state_error + "。请重新打开标签管理并检查目标标签状态。";
         } else {
           closeModal();
           flash("已更新 " + result.updated + " 篇笔记的标签");
@@ -7248,7 +7250,7 @@ async function applyReformat() {
 
 /* ---------- S35：格式工具栏（选区/取消）、分屏预览、粘贴增强 ---------- */
 const ED_MODE_KEY = "kb.edmode";
-let edMode = "split";
+let edMode = "live";
 let edPreviewTimer = null;
 let edSyncLock = false;
 
@@ -7357,28 +7359,32 @@ function edTable() {
 }
 
 function edSetMode(mode) {
-  edMode = mode === "edit" || mode === "preview" ? mode : "split";
+  const aliases = { edit: "source" };
+  mode = aliases[mode] || mode;
+  edMode = ["live", "source", "split", "preview"].indexOf(mode) >= 0 ? mode : "live";
 
   const host = $("ed-split");
   if (host) { host.setAttribute("data-mode", edMode); }
+  if (bodyInputEl.editor && bodyInputEl.editor.setMode) { bodyInputEl.editor.setMode(edMode); }
   Array.prototype.forEach.call(document.querySelectorAll("#ed-modes .ed-mode"), function (b) {
     b.classList.toggle("on", b.getAttribute("data-mode") === edMode);
   });
   try { localStorage.setItem(ED_MODE_KEY, edMode); } catch (err) { /* 忽略 */ }
-  if (edMode !== "edit") { edRenderPreview(); }
+  if (edMode === "split" || edMode === "preview") { edRenderPreview(); }
+  else { const preview = $("ed-preview"); if (preview) { preview.innerHTML = ""; } }
   autoGrowBody();
 }
 
 function edRenderPreview() {
   const host = $("ed-preview");
   if (!host || !bodyInputEl) { return; }
-  if (edMode === "edit") { host.innerHTML = ""; return; }
+  if (edMode !== "split" && edMode !== "preview") { host.innerHTML = ""; return; }
   const md = bodyInputEl.value || "";
   host.innerHTML = (window.KBMD && window.KBMD.render) ? window.KBMD.render(md) : "";
 }
 
 function edSchedulePreview() {
-  if (edMode === "edit") { return; }
+  if (edMode !== "split" && edMode !== "preview") { return; }
   if (edPreviewTimer) { clearTimeout(edPreviewTimer); }
   edPreviewTimer = setTimeout(edRenderPreview, 250);
 }
@@ -7569,6 +7575,7 @@ async function mountEditorCM() {
     host.hidden = false;
     editor = createMarkdownEditor(host, bodyInputEl.value, bodyInputEl.notifyInput);
     bodyInputEl.attach(editor);
+    editor.setMode(edMode);
     editEl.dataset.engine = "codemirror";
   } catch (err) {
     editor?.view.destroy();
@@ -8779,7 +8786,11 @@ function bindMnav() {
 
 async function boot() {
   renderFolders(); syncHeaderHeight(); bindEvents(); bindComponents(); initBackdrop(); initBookmarklet(); loadBookmarkInfo(); initReadWidth(); initSideCollapsed(); initSearchPlaceholder(); loadAiStatus(); syncTocAuto(); refreshPills();
-  try { const savedMode = localStorage.getItem(ED_MODE_KEY); if (savedMode) { edMode = savedMode; } } catch (err) { /* 忽略 */ }
+  try {
+    const savedMode = localStorage.getItem(ED_MODE_KEY);
+    if (savedMode) { edMode = savedMode === "edit" ? "source" : savedMode; }
+  } catch (err) { /* 忽略 */ }
+  if (["live", "source", "split", "preview"].indexOf(edMode) < 0) { edMode = "live"; }
   Array.prototype.forEach.call(document.querySelectorAll("#ed-modes .ed-mode"), function (b) {
     b.classList.toggle("on", b.getAttribute("data-mode") === edMode);
   });

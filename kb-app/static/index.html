@@ -222,12 +222,13 @@
           <input type="file" id="ed-image" accept="image/*" hidden>
           <span class="ed-spacer"></span>
           <span class="ed-modes" id="ed-modes">
-            <button class="ed-mode" type="button" data-mode="edit">纯编辑</button>
-            <button class="ed-mode on" type="button" data-mode="split">分屏</button>
+            <button class="ed-mode on" type="button" data-mode="live">所见即所得</button>
+            <button class="ed-mode" type="button" data-mode="source">源码</button>
+            <button class="ed-mode" type="button" data-mode="split">分屏</button>
             <button class="ed-mode" type="button" data-mode="preview">预览</button>
           </span>
         </div>
-        <div class="ed-split" id="ed-split" data-mode="split">
+        <div class="ed-split" id="ed-split" data-mode="live">
           <textarea class="body-input" id="body-input" aria-label="Markdown 正文" spellcheck="false" placeholder="在这里写正文…支持 Markdown（⌘B 粗体 / ⌘⇧C 代码块）"></textarea>
           <div class="cm-host" id="cm-host" hidden></div>
           <div class="ed-preview body" id="ed-preview"></div>
