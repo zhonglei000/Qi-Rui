@@ -502,6 +502,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(api.tags(root))
             if method == "PUT":
                 return self._json(api.rename_tag(root, self._json_body()))
+            if method == "PATCH":
+                return self._json(api.set_tag_active(root, self._json_body()))
             return self._fail(405, "方法不允许", path)
 
         if path == "/api/components":
@@ -582,6 +584,10 @@ class Handler(BaseHTTPRequestHandler):
                 if method not in ("GET", "HEAD"):
                     return self._fail(405, "方法不允许", path)
                 return self._json(api.entry_links(root, rest[:-len("/links")]))
+            if rest.endswith("/graph"):
+                if method not in ("GET", "HEAD"):
+                    return self._fail(405, "方法不允许", path)
+                return self._json(api.entry_graph(root, rest[:-len("/graph")]))
             return self._fail(404, "路径不存在", path)
 
         if path == "/api/todos":
@@ -593,6 +599,11 @@ class Handler(BaseHTTPRequestHandler):
             if method not in ("GET", "HEAD"):
                 return self._fail(405, "方法不允许", path)
             return self._json(api.audit_report(root, params))
+
+        if path == "/api/activity":
+            if method not in ("GET", "HEAD"):
+                return self._fail(405, "方法不允许", path)
+            return self._json(api.activity_report(root, params))
 
         if path == "/api/export/archive":
             if method not in ("GET", "HEAD"):

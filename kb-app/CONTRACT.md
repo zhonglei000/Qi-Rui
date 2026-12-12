@@ -413,6 +413,20 @@ GET /api/entry/<id>/links
 目标必须是笔记名：至少含一个 ASCII 字母或 CJK 汉字，且不含半角 `,` / 全角 `，`；矩阵下标（`[[0.07, 0.10]]`）、纯数字、日期、分隔线不计为链接（U-04）；
 backlinks 为**全库扫描**（上限 500 篇，超过则 degraded:true 并在结果里标注）；contexts 取命中行前后 ≤60 字，最多 2 条。
 
+### 局部关系图与个人操作记录（2.0）
+```
+GET /api/entry/<id>/graph
+  → 200 {center, nodes:[{id,title,type,center?}], edges:[{from,to,kind}], truncated, degraded}
+GET /api/activity?limit=100&offset=0
+  → 200 {items:[{at,action,id,title,type,detail?}],total,limit,offset,has_more}
+PATCH /api/tags {name, active}
+  → 200 {ok:true,name,active}
+```
+- 局部关系图只展示当前条目的一跳邻居：显式出链、反链、同组件、共享标签；最多 30 个邻居，同组件与共享标签各有数量上限。扫描或解析不完整时通过 `truncated` / `degraded` 标记。
+- 操作记录写入 `_derived/activity.jsonl`，最多保留 1000 条；只包含时间、操作类型、条目标识和简短说明，不记录正文、请求体或 AI 对话。连续 60 秒内同一条目的自动保存合并为一条。
+- 操作记录列表是个人使用记录，不提供多人身份归因；活动记录不能替代知识历史版本或备份。
+- 标签停用状态保存在 `_derived/tag-state.json`。停用只从“标签生成组件”的新建候选中隐藏标签，不改写或移除现有笔记上的标签；`GET /api/tags` 返回使用篇数和 `active` 状态。
+
 ### 模板
 ```
 GET /api/templates  → {items:[{name, title, body}]}   来源 vault/_templates/*.md

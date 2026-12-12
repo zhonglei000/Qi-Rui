@@ -5174,10 +5174,29 @@ async function openTagManager() {
     const source = el("select", { required: true });
     source.appendChild(el("option", { value: "", text: "选择原标签" }));
     (data.items || []).forEach(function (item) {
-      source.appendChild(el("option", { value: item.name, text: item.name + "（" + item.count + " 篇）" }));
+      source.appendChild(el("option", { value: item.name, text: item.name + "（" + item.count + " 篇" + (item.active === false ? " · 已停用" : "") + "）" }));
     });
     const target = el("input", { required: true, maxlength: 80, autocomplete: "off" });
-    const status = el("p", { role: "status", text: "目标标签已存在时，受影响笔记会合并到目标标签。" });
+    const status = el("p", { role: "status", text: "停用标签只会从“标签生成组件”候选中隐藏，不会删除已有笔记标签。" });
+    const toggle = el("button", { class: "btn-mini", type: "button", disabled: true, text: "停用标签" });
+    function syncTagToggle() {
+      const item = (data.items || []).filter(function (row) { return row.name === source.value; })[0];
+      toggle.disabled = !item;
+      toggle.textContent = item && item.active === false ? "重新启用标签" : "停用标签";
+      if (item) { status.textContent = item.count + " 篇笔记使用此标签。停用只会将其从新建组件的标签候选中隐藏，不会删除已有标签。"; }
+    }
+    source.addEventListener("change", syncTagToggle);
+    toggle.addEventListener("click", async function () {
+      const item = (data.items || []).filter(function (row) { return row.name === source.value; })[0];
+      if (!item) { return; }
+      toggle.disabled = true;
+      try {
+        await api("/api/tags", { method: "PATCH", body: { name: item.name, active: item.active === false } });
+        closeModal();
+        flash(item.active === false ? "标签已重新启用" : "标签已停用");
+        openTagManager();
+      } catch (err) { status.textContent = err.message; toggle.disabled = false; }
+    });
     const form = el("form", { id: "tag-manager-form", class: "runbook-review-form" }, [
       el("label", { class: "fld" }, [el("span", { text: "原标签" }), source]),
       el("label", { class: "fld" }, [el("span", { text: "目标标签" }), target]), status
@@ -5210,9 +5229,106 @@ async function openTagManager() {
       finally { save.disabled = false; }
     });
     openModal("标签管理", [form], [
-      el("button", { class: "btn-mini", type: "button", text: "关闭", onclick: closeModal }), save
+      el("button", { class: "btn-mini", type: "button", text: "关闭", onclick: closeModal }), toggle, save
     ]);
   } catch (err) { flash("标签加载失败：" + err.message, true); }
+}
+
+const GRAPH_RELATION_LABELS = {
+  outgoing: "当前知识链接到", backlink: "引用当前知识", system: "同一组件", tag: "共享标签"
+};
+const ACTIVITY_LABELS = {
+  created: "新建知识", updated: "更新知识", deleted: "移入回收站", restored: "恢复知识",
+  purged: "彻底删除", reverted: "恢复历史版本", runbook_reviewed: "复核 Runbook",
+  tag_renamed: "合并或重命名标签", tag_toggled: "启用或停用标签", component_generated: "从标签生成组件"
+};
+
+async function openEntryGraph() {
+  const current = state.current;
+  if (!current || !current.id) { flash("请先保存知识，再查看关系图", true); return; }
+  openModal("知识关系图", [el("p", { class: "none", text: "正在整理关联知识…" })], [
+    el("button", { class: "btn-mini", type: "button", text: "关闭", onclick: closeModal })
+  ]);
+  try {
+    const data = await api("/api/entry/" + encodeURIComponent(current.id) + "/graph");
+    if (state.current !== current || modalEl.hidden) { return; }
+    const nodes = new Map((data.nodes || []).map(function (node) { return [node.id, node]; }));
+    const center = nodes.get(data.center) || { id: current.id, title: current.meta.title || current.id, type: current.meta.type };
+    const groups = { outgoing: [], backlink: [], system: [], tag: [] };
+    (data.edges || []).forEach(function (edge) {
+      const key = edge.kind;
+      if (groups[key] && nodes.has(edge.to)) { groups[key].push(nodes.get(edge.to)); }
+    });
+    clear(modalBodyEl);
+    const layout = el("div", { class: "kg-layout" });
+    layout.appendChild(el("div", { class: "kg-center" }, [
+      el("span", { class: "kg-kicker", text: "当前知识" }),
+      el("strong", { text: center.title || center.id }),
+      el("small", { text: [TYPE_LABEL[center.type] || center.type || "知识", center.id].filter(Boolean).join(" · ") })
+    ]));
+    Object.keys(groups).forEach(function (kind) {
+      const unique = Array.from(new Map(groups[kind].map(function (node) { return [node.id, node]; })).values());
+      const section = el("section", { class: "kg-group" });
+      section.appendChild(el("div", { class: "kg-group-title" }, [
+        el("strong", { text: GRAPH_RELATION_LABELS[kind] }),
+        el("span", { text: String(unique.length) })
+      ]));
+      if (!unique.length) { section.appendChild(el("p", { class: "kg-empty", text: "暂无关联" })); }
+      unique.forEach(function (node) {
+        const item = el("button", { class: "kg-node", type: "button" }, [
+          el("span", { class: "kg-node-type", text: TYPE_LABEL[node.type] || node.type || "知识" }),
+          el("strong", { text: node.title || node.id }),
+          el("small", { text: node.id })
+        ]);
+        item.addEventListener("click", function () { closeModal(); goEntry(node.id); });
+        section.appendChild(item);
+      });
+      layout.appendChild(section);
+    });
+    modalBodyEl.appendChild(layout);
+    if (data.truncated || data.degraded) {
+      modalBodyEl.appendChild(el("p", { class: "kg-note", text: "关系结果已限制展示范围或部分条目无法解析；可通过标签、组件和正文链接继续查找。" }));
+    }
+  } catch (err) {
+    clear(modalBodyEl);
+    modalBodyEl.appendChild(el("p", { class: "none", text: "关系图加载失败：" + ((err && err.message) || "请求失败") }));
+  }
+}
+
+async function openActivityLog() {
+  openModal("个人操作记录", [el("p", { class: "none", text: "正在读取操作记录…" })], [
+    el("button", { class: "btn-mini", type: "button", text: "关闭", onclick: closeModal })
+  ]);
+  try {
+    const data = await api("/api/activity?limit=100");
+    if (modalEl.hidden) { return; }
+    clear(modalBodyEl);
+    const rows = data.items || [];
+    if (!rows.length) {
+      modalBodyEl.appendChild(el("p", { class: "none", text: "还没有记录。新建、修改、删除、恢复和 Runbook 复核会在这里留下记录。" }));
+      return;
+    }
+    const list = el("ol", { class: "activity-list" });
+    rows.forEach(function (row) {
+      const content = el("div", { class: "activity-main" }, [
+        el("strong", { text: ACTIVITY_LABELS[row.action] || row.action || "操作" }),
+        el("span", { text: [row.title, row.detail].filter(Boolean).join(" · ") || row.id || "知识库" }),
+        el("time", { text: String(row.at || "").replace("T", " ").replace("+00:00", " UTC") })
+      ]);
+      const li = el("li", { class: "activity-item" }, [content]);
+      if (row.id) {
+        li.classList.add("is-link");
+        li.title = "打开对应知识";
+        li.addEventListener("click", function () { closeModal(); goEntry(row.id); });
+      }
+      list.appendChild(li);
+    });
+    modalBodyEl.appendChild(list);
+    modalBodyEl.appendChild(el("p", { class: "kg-note", text: "记录仅包含时间、操作类型和知识标题等元数据，不保存正文或 AI 对话内容。" }));
+  } catch (err) {
+    clear(modalBodyEl);
+    modalBodyEl.appendChild(el("p", { class: "none", text: "操作记录加载失败：" + ((err && err.message) || "请求失败") }));
+  }
 }
 
 function openModal(title, nodes, footNodes) {
@@ -7897,10 +8013,14 @@ function bindEvents() {
   }
   if (railFavEl) { railFavEl.addEventListener("click", togglePinnedOnly); }
   if (btnPinEl) { btnPinEl.addEventListener("click", togglePin); }
+  const graphBtnEl = $("btn-graph");
+  if (graphBtnEl) { graphBtnEl.addEventListener("click", openEntryGraph); }
   if (btnAiDraftEl) { btnAiDraftEl.addEventListener("click", runAiDraft); }
   if (railTodosEl) { railTodosEl.addEventListener("click", function () { todoData = null; goHash("#/todos"); }); }
   $("ui-nav-tags").addEventListener("click", openTagManager);
   $("ui-nav-recent").addEventListener("click", openRecentEntries);
+  const activityNavEl = $("ui-nav-activity");
+  if (activityNavEl) { activityNavEl.addEventListener("click", openActivityLog); }
   if (railAuditEl) { railAuditEl.addEventListener("click", function () { auditData = null; goHash("#/audit"); }); }
   if (railHelpEl) {
     railHelpEl.addEventListener("click", function () { flash(shortcut("K") + " 搜索 · E 编辑 · " + shortcut("S") + " 保存 · Esc 退出 · [ ] 调宽", false, 3000); });
