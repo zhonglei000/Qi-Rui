@@ -88,7 +88,7 @@ def health(root):
         "rss_mb": rss_mb(),
         "vault": root,
         "count": _store.count_entries(root),
-        "version": "0.1",
+        "version": os.environ.get("KB_VERSION", "0.1"),
     }
 
 

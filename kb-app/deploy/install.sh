@@ -1,26 +1,23 @@
 #!/usr/bin/env bash
-# 从任意工作目录执行：bash /path/to/kb-app/deploy/install.sh [host]
+# Build a versioned release archive locally and deploy it with automatic rollback.
 set -euo pipefail
-HOST=${1:-kb-host}
-DEST=/opt/kb/app
-cd "$(dirname "$0")/.."
-
-echo "== sync code =="
-ssh "$HOST" 'mkdir -p /opt/kb/app'
-rsync -az --relative --delay-updates --delete-delay \
-  --exclude '__pycache__' --exclude '*.pyc' \
-  ./server/ ./parse/ ./static/ ./search/ ./ai/ ./ingest/ ./wechat/ "$HOST:$DEST/"
-
-echo "== verify release =="
-ssh "$HOST" "cd '$DEST' && PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -c 'from server import main; from search import query; from ai import ask; from ingest import docs; from wechat import extract' && test -s static/vendor/markdown-editor.js"
-
-echo "== systemd =="
-scp -q deploy/kb.service "$HOST:/etc/systemd/system/kb.service"
-ssh "$HOST" 'systemctl daemon-reload && systemctl enable kb.service && systemctl restart kb.service'
-
-echo "== health =="
-ssh "$HOST" 'curl -fsS --retry 5 --retry-connrefused --max-time 3 http://127.0.0.1:8481/login -o /dev/null && systemctl is-active kb.service'
-
-echo "== nginx =="
-scp -q deploy/kb-nginx.conf "$HOST:/etc/nginx/conf.d/kb.conf"
-ssh "$HOST" 'nginx -t && systemctl reload nginx'
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+HOST=${1:-}
+if [[ -z "$HOST" ]]; then
+  echo "usage: bash kb-app/deploy/install.sh SSH_HOST" >&2
+  exit 2
+fi
+VERSION=$(tr -d '[:space:]' < "$ROOT/VERSION")
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+  echo "invalid VERSION: $VERSION" >&2
+  exit 2
+fi
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+ARCHIVE="$TMP/qi-rui-${VERSION}.tar.gz"
+tar -C "$ROOT" -czf "$ARCHIVE" \
+  VERSION server parse static ai ingest wechat search bin \
+  deploy/kb.service deploy/kb-backup.service deploy/kb-backup.timer deploy/healthcheck.py
+scp -q "$ARCHIVE" "$HOST:/tmp/qi-rui-${VERSION}.tar.gz"
+scp -q "$ROOT/deploy/kb-deploy-remote.sh" "$HOST:/tmp/kb-deploy-remote.sh"
+ssh "$HOST" "sudo bash /tmp/kb-deploy-remote.sh '$VERSION' '/tmp/qi-rui-${VERSION}.tar.gz'"

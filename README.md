@@ -34,14 +34,22 @@ kb-research/   选型与调研笔记
 ## 本地运行
 
 ```bash
+mkdir -m 700 -p /tmp/kbsecrets
+read -rsp '设置本地开发密码: ' KB_DEV_PASSWORD; echo
+printf '%s\n' "$KB_DEV_PASSWORD" > /tmp/kbsecrets/app.password
+unset KB_DEV_PASSWORD
+openssl rand -hex 32 > /tmp/kbsecrets/session.secret
+chmod 600 /tmp/kbsecrets/app.password /tmp/kbsecrets/session.secret
+export KB_SECRET_DIR=/tmp/kbsecrets
 export KB_VAULT=/tmp/kbvault
 export KB_INDEX_PATH=/tmp/kbvault/index.db
 export KB_STATE_DIR=/tmp/kbstate
 export KB_INGEST_TOKEN=devtoken
+cd kb-app
 python3 -m server.main --port 8481 --workers 2
 ```
 
-打开 `http://127.0.0.1:8481/`。首次运行没有密码文件时走单密码登录（见 `server/security.py`）。
+打开 `http://127.0.0.1:8481/`，使用刚才设置的本地开发密码登录。服务启动前会检查密码文件和至少 32 字节的随机会话密钥；不会再使用固定默认密钥。
 依赖：Python 3.9+ 标准库；PDF 导入需要 poppler（`pdftotext` / `pdftohtml` / `pdftoppm` / `pdfimages`）。
 
 ## 测试
@@ -59,8 +67,26 @@ CodeMirror 6 以静态资源随应用发布，运行 Python 服务时无需 Node
 
 ## 部署
 
-见 `kb-app/deploy/`：`kb.service`（systemd，含 ProtectSystem / MemoryMax 等加固项）、`kb-nginx.conf`（TLS、登录限速、CSP 等安全头）、`install.sh`。
-启动密钥放 `/etc/kb/`（app.password、session.secret、ai.token、ingest.token、backup.key），运行态状态放 `/var/lib/kb/`。
+首次部署前，在目标服务器设置个人登录密码和随机密钥；不存在默认密码：
+
+```bash
+sudo install -d -o root -g root -m 0700 /etc/kb
+sudo bash -c 'umask 077; read -rsp "设置 Qi-Rui 登录密码: " p; echo; printf "%s\n" "$p" > /etc/kb/app.password; unset p'
+sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/kb/session.secret'
+sudo sh -c 'umask 077; openssl rand -base64 48 > /etc/kb/backup.key'
+sudo chmod 0600 /etc/kb/app.password /etc/kb/session.secret /etc/kb/backup.key
+sudo install -d -o root -g root -m 0700 /srv/kb-vault /var/lib/kb /var/backups/kb
+```
+
+从仓库根目录运行，脚本会进入 `kb-app` 构建版本包，切换版本目录并执行认证健康检查；升级健康检查失败会自动回退：
+
+```bash
+bash kb-app/deploy/install.sh <SSH主机别名或地址>
+```
+
+SSH 用户需要可免交互 sudo 或使用 root SSH。HTTPS 入口仍按 `kb-app/deploy/kb-nginx.conf` 配置证书路径并运行 `nginx -t` 后 reload。备份、恢复和升级说明见 [`kb-app/README.md`](kb-app/README.md)，人工场景验收见 [`kb-app/docs/1.0-acceptance.md`](kb-app/docs/1.0-acceptance.md)。
+
+启动密钥放 `/etc/kb/`（`app.password`、`session.secret`、可选 `ai.token`、`ingest.token`、`backup.key`），运行态状态放 `/var/lib/kb/`。每日加密备份使用 `kb-backup.timer`；保留的加密备份与备份密钥应分开安全保存。
 
 ## 约定
 

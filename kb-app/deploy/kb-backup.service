@@ -1,0 +1,20 @@
+[Unit]
+Description=Create encrypted Qi-Rui knowledge base backup
+After=local-fs.target
+
+[Service]
+Type=oneshot
+Environment=KB_VERSION=1.0.0
+Environment=KB_VAULT=/srv/kb-vault
+Environment=KB_INDEX_PATH=/var/lib/kb/index.db
+Environment=KB_BACKUP_KEY_FILE=/etc/kb/backup.key
+ExecStart=/usr/bin/python3 /opt/kb/app/bin/kb-backup.py --dest /var/backups/kb --keep 14
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/backups/kb
+ReadOnlyPaths=/srv/kb-vault /var/lib/kb /etc/kb/backup.key
+StandardOutput=journal
+StandardError=journal
